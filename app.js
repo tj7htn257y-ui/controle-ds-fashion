@@ -242,6 +242,15 @@ async function entrarNuvem() {
   atualizarBotoesNuvem();
   mostrarStatusNuvem('Conta conectada.');
 
+  try {
+    await prepararAcessoNuvem();
+    atualizarTelaAcesso();
+  } catch (erro) {
+    mostrarStatusNuvem('Não foi possível verificar os dados da nuvem: ' + erro.message);
+    alert('A conta foi conectada, mas não foi possível verificar o cadastro remoto. Não crie uma nova senha ainda. Tente novamente.');
+    return;
+  }
+
   if (chaveCriptografia) await sincronizarComNuvem();
 }
 
@@ -285,6 +294,56 @@ async function obterRegistroNuvem() {
   if (error) throw error;
 
   return { data, sessao };
+}
+
+/*
+  Em um aparelho novo, recupera SOMENTE os metadados públicos da senha
+  depois da autenticação Supabase. Isso permite validar a senha do app
+  e descriptografar o registro remoto sem criar uma chave incompatível.
+  Nunca envia dados nesta etapa.
+*/
+async function prepararAcessoNuvem() {
+  if (!supabaseClient) return true;
+
+  const { data: sessaoData, error: erroSessao } =
+    await supabaseClient.auth.getSession();
+
+  if (erroSessao) throw erroSessao;
+  if (!sessaoData.session) return true;
+
+  if (localStorage.getItem(CHAVE_SENHA)) return true;
+
+  mostrarStatusNuvem('Verificando se já existe um cadastro na nuvem...');
+
+  const { data: remoto } = await obterRegistroNuvem();
+
+  if (!remoto) {
+    mostrarStatusNuvem('Conta conectada. Você pode criar uma senha do aplicativo.');
+    return true;
+  }
+
+  const meta = typeof remoto.password_metadata === 'string'
+    ? JSON.parse(remoto.password_metadata)
+    : remoto.password_metadata;
+
+  if (!meta || !meta.salt || !meta.iv || !meta.teste) {
+    throw new Error('Os dados de segurança da nuvem estão incompletos.');
+  }
+
+  localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
+  mostrarStatusNuvem('Cadastro encontrado na nuvem. Digite a senha original do aplicativo.');
+  return true;
+}
+
+function atualizarTelaAcesso() {
+  const existeSenha = !!localStorage.getItem(CHAVE_SENHA);
+
+  $('campoConfirmacao').classList.toggle('oculto', existeSenha);
+  $('tituloAcesso').textContent = existeSenha ? 'Acesso protegido' : 'Crie sua senha';
+  $('descricaoAcesso').textContent = existeSenha
+    ? 'Digite sua senha para entrar no aplicativo.'
+    : 'Escolha uma senha pessoal com pelo menos 8 caracteres.';
+  $('botaoAcesso').textContent = existeSenha ? 'Entrar' : 'Criar minha senha';
 }
 
 /* =========================================
@@ -2338,24 +2397,23 @@ window.addEventListener('pagehide', () => {
   }
 });
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   iniciarSupabase();
 
-  const existeSenha = !!localStorage.getItem(CHAVE_SENHA);
+  // Mantém a criação de senha bloqueada até verificar se já há dados remotos.
+  $('botaoAcesso').disabled = true;
+  $('botaoAcesso').textContent = 'Verificando cadastro...';
 
-  $('campoConfirmacao').classList.toggle('oculto', existeSenha);
-
-  $('tituloAcesso').textContent = existeSenha
-    ? 'Acesso protegido'
-    : 'Crie sua senha';
-
-  $('descricaoAcesso').textContent = existeSenha
-    ? 'Digite sua senha para entrar no aplicativo.'
-    : 'Escolha uma senha pessoal com pelo menos 8 caracteres.';
-
-  $('botaoAcesso').textContent = existeSenha
-    ? 'Entrar'
-    : 'Criar minha senha';
+  try {
+    await prepararAcessoNuvem();
+    atualizarTelaAcesso();
+    $('botaoAcesso').disabled = false;
+  } catch (erro) {
+    console.error('Falha ao preparar acesso pela nuvem:', erro);
+    mostrarStatusNuvem('Não foi possível verificar a nuvem. Para evitar sobrescrever dados, atualize a página e tente novamente.');
+    mostrarMensagem('A verificação da nuvem falhou. Não crie uma nova senha neste aparelho até conseguir verificar sua conta.');
+    $('botaoAcesso').disabled = true;
+  }
 
   $('botaoAcesso').addEventListener('click', () => {
     if (localStorage.getItem(CHAVE_SENHA)) {
