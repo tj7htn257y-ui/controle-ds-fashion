@@ -1,461 +1,2486 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#24152f">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="DS Fashion">
-<title>Controle DS Fashion</title>
-<link rel="manifest" href="./manifest.json">
+'use strict';
 
-<style>
-*{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:#f6f3f7;color:#29212e}
-header{background:#24152f;color:white;padding:22px 15px;text-align:center}
-header h1{margin:0 0 6px;font-size:25px}
-header p{margin:0;color:#e3d5eb}
-main{max-width:1050px;margin:auto;padding:14px}
-.card{background:white;padding:17px;border-radius:14px;margin-bottom:14px;box-shadow:0 2px 9px #0000000c}
-h2{color:#492d59;margin-top:0;font-size:21px}
-h3{color:#492d59}
-label{display:block;font-size:14px;font-weight:bold;margin-top:9px}
-input,select,textarea{width:100%;padding:12px;border:1px solid #d9cedf;border-radius:9px;font-size:16px;margin:6px 0 10px;background:white;color:#29212e}
-button{border:0;border-radius:9px;padding:12px 15px;background:#492d59;color:white;font-weight:bold;font-size:14px;cursor:pointer}
-button.secundario{background:#e9e0ed;color:#392344}
-button.perigo{background:#a83245}
-button:disabled{opacity:.5}
-.acesso{max-width:420px;margin:35px auto}
-.acesso button{width:100%}
-.oculto{display:none!important}
-nav{display:flex;overflow-x:auto;gap:7px;padding:8px 0 15px}
-nav button{white-space:nowrap;background:#e9e0ed;color:#392344}
-nav button.ativo{background:#492d59;color:white}
-.secao{display:none}
-.secao.ativa{display:block}
-.grid,.filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.metricas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.metrica{background:#f7f3f9;border-radius:11px;padding:13px}
-.metrica small{display:block;color:#716779;margin-bottom:7px}
-.metrica strong{font-size:19px;color:#392344;overflow-wrap:anywhere}
-.lucro strong{color:#16834b}
-.listas{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13px;min-width:560px}
-th,td{text-align:left;padding:10px 7px;border-bottom:1px solid #eee6f1}
-th{color:#492d59;background:#faf8fb}
-.acoes{display:flex;gap:6px;flex-wrap:wrap}
-.acoes button{padding:8px 10px;font-size:12px}
-.aviso{font-size:12px;color:#716779;line-height:1.5}
-#mensagem{font-size:14px;color:#a83245;margin:10px 0}
-.resultado{background:#f4eef7;border-radius:10px;padding:12px;margin:10px 0}
-.linha{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #eee}
-.vazio{padding:15px;text-align:center;color:#716779}
-.seletor-loja{display:flex;gap:8px;flex-wrap:wrap}
-.painel-loja{border:1px solid #e7dfea;border-radius:12px;padding:14px;margin:14px 0}
-.painel-loja h3{margin-top:0}
-.detalhe-cliente{background:#faf8fb;border:1px solid #e7dfea;border-radius:12px;padding:14px;margin-top:16px}
-.painel-nuvem{border:1px solid #e7dfea;border-radius:12px;padding:14px;margin-top:18px}
-.painel-nuvem h3{margin-top:0}
-#statusNuvem{font-size:13px;line-height:1.5;margin:10px 0;color:#716779}
-#painelComprasCliente{background:white;border-radius:10px;padding:12px;margin:14px 0}
-#painelComprasCliente h3{margin-top:0}
-#painelBackup{margin:12px;padding:14px;border-radius:12px;background:#f1edf5;color:#24152f}
-@media(min-width:650px){
- .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
- .metricas{grid-template-columns:repeat(4,minmax(0,1fr))}
+const $ = id => document.getElementById(id);
+
+const CHAVE_SENHA = 'ds-fashion-password';
+const CHAVE_DADOS = 'ds-fashion-data';
+const CHAVE_BACKUP = 'ds-fashion-backup';
+
+const SUPABASE_URL = 'https://prufsnmbdiiuvdtczuqj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbWkgXViaoQ_1LxzmB1S';
+const TABELA_NUVEM = 'ds_fashion_cloud';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+let supabaseClient = null;
+let chaveCriptografia = null;
+let senhaAplicativoAtual = '';
+let metadadosSenha = null;
+let clienteDetalhadoId = null;
+let salvamentoEmAndamento = Promise.resolve();
+let sincronizacaoEmAndamento = false;
+let carregandoNuvem = false;
+let envioNuvemPendente = false;
+let saidaSincronizando = false;
+
+let dados = {
+  clientes: [],
+  produtos: [],
+  vendas: [],
+  pagamentos: []
+};
+
+/* =========================================
+   FUNÇÕES BÁSICAS
+========================================= */
+
+const dinheiro = valor => Number(valor || 0).toLocaleString('pt-BR', {
+  style: 'currency',
+  currency: 'BRL'
+});
+
+const numero = valor => Number(valor || 0);
+
+const centavos = valor => Math.round(numero(valor) * 100);
+
+const percentual = (custo, venda) => {
+  venda = numero(venda);
+  return venda <= 0 ? 0 : ((venda - numero(custo)) / venda) * 100;
+};
+
+const gerarId = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+
+function mostrarMensagem(texto) {
+  if ($('mensagem')) $('mensagem').textContent = texto;
 }
-@media(max-width:520px){
- .filtros{grid-template-columns:1fr}
+
+function mostrarStatusNuvem(texto) {
+  if ($('statusNuvem')) $('statusNuvem').textContent = texto;
 }
-</style>
-</head>
 
-<body>
-<header>
-<h1>Controle DS Fashion</h1>
-<p>Gestão inteligente das suas lojas</p>
-</header>
-
-<main>
-<section id="telaAcesso" class="card acesso">
-<h2 id="tituloAcesso">Bem-vindo!</h2>
-<p id="descricaoAcesso">Prepare seu acesso pessoal.</p>
-
-<label for="senha">Sua senha do aplicativo</label>
-<input id="senha" type="password" autocomplete="current-password" placeholder="Digite sua senha">
-
-<div id="campoConfirmacao" class="oculto">
-<label for="confirmacao">Confirme sua senha</label>
-<input id="confirmacao" type="password" autocomplete="new-password" placeholder="Digite novamente">
-</div>
-
-<button id="botaoAcesso" type="button">Continuar</button>
-<p id="mensagem"></p>
-
-<div class="painel-nuvem">
-<h3>☁️ Conta e sincronização</h3>
-<p class="aviso">Entre ou crie sua conta para permitir que os dados criptografados sejam sincronizados com o Supabase e acessados em outros aparelhos.</p>
-
-<label for="emailNuvem">E-mail da conta</label>
-<input id="emailNuvem" type="email" autocomplete="username" value="seriodanuzza@gmail.com" placeholder="Seu e-mail">
-
-<label for="senhaNuvem">Senha da conta Supabase</label>
-<input id="senhaNuvem" type="password" autocomplete="current-password" placeholder="Crie ou digite sua senha da nuvem">
-
-<button id="botaoCriarContaNuvem" type="button">Criar conta na nuvem</button>
-<button id="botaoEntrarNuvem" type="button" style="margin-top:8px">Entrar na nuvem</button>
-<button id="botaoSairNuvem" type="button" class="secundario oculto" style="margin-top:8px">Sair da conta da nuvem</button>
-<p id="statusNuvem">Aguardando conexão com a nuvem.</p>
-</div>
-
-<p class="aviso">A senha do aplicativo protege seus dados por criptografia local. A senha da conta Supabase é usada somente para autenticar sua conta na nuvem. São senhas diferentes.</p>
-</section>
-
-<div id="aplicativo" class="oculto">
-<nav>
-<button class="ativo" onclick="abrirSecao('geral',this)">Painel geral</button>
-<button onclick="abrirSecao('clientes',this)">Clientes</button>
-<button onclick="abrirSecao('produtos',this)">Produtos</button>
-<button onclick="abrirSecao('vendas',this)">Lançar vendas</button>
-<button onclick="abrirSecao('historico',this)">Histórico</button>
-</nav>
-
-<section id="geral" class="card secao ativa">
-<h2>Painéis gerais</h2>
-<p class="aviso">Acompanhe cada loja separadamente e também o resultado consolidado.</p>
-
-<div class="painel-loja">
-<h3>Ranking anual de clientes</h3>
-<div class="filtros">
-<div>
-<label for="anoRanking">Ano</label>
-<select id="anoRanking"></select>
-</div>
-<div>
-<label for="lojaRanking">Loja</label>
-<select id="lojaRanking">
-<option value="todas">Consolidado — duas lojas</option>
-<option value="roupas">Loja de Roupas</option>
-<option value="joias">Loja de Joias</option>
-</select>
-</div>
-</div>
-<div class="listas">
-<table>
-<thead><tr><th>Posição</th><th>Cliente</th><th>Total comprado</th></tr></thead>
-<tbody id="listaRanking"><tr><td colspan="3" class="vazio">O ranking será exibido aqui.</td></tr></tbody>
-</table>
-</div>
-</div>
-
-<div class="painel-loja">
-<h3>Loja de Roupas</h3>
-<div class="metricas">
-<div class="metrica"><small>Faturamento</small><strong id="roupasFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Custo dos produtos</small><strong id="roupasCustos">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas de cartão</small><strong id="roupasTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="roupasLucro">R$ 0,00</strong></div>
-<div class="metrica"><small>Já recebido</small><strong id="roupasRecebido">R$ 0,00</strong></div>
-<div class="metrica"><small>A receber</small><strong id="roupasAReceber">R$ 0,00</strong></div>
-<div class="metrica"><small>Total de vendas</small><strong id="roupasVendas">0</strong></div>
-<div class="metrica"><small>Clientes cadastrados</small><strong id="roupasClientes">0</strong></div>
-</div>
-</div>
-
-<div class="painel-loja">
-<h3>Loja de Joias</h3>
-<div class="metricas">
-<div class="metrica"><small>Faturamento</small><strong id="joiasFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Custo dos produtos</small><strong id="joiasCustos">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas de cartão</small><strong id="joiasTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="joiasLucro">R$ 0,00</strong></div>
-<div class="metrica"><small>Já recebido</small><strong id="joiasRecebido">R$ 0,00</strong></div>
-<div class="metrica"><small>A receber</small><strong id="joiasAReceber">R$ 0,00</strong></div>
-<div class="metrica"><small>Total de vendas</small><strong id="joiasVendas">0</strong></div>
-<div class="metrica"><small>Clientes cadastrados</small><strong id="joiasClientes">0</strong></div>
-</div>
-</div>
-
-<div class="painel-loja">
-<h3>Painel consolidado — as duas lojas</h3>
-<div class="metricas">
-<div class="metrica"><small>Faturamento</small><strong id="totalFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Custo dos produtos</small><strong id="totalCustos">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas de cartão</small><strong id="totalTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="totalLucro">R$ 0,00</strong></div>
-<div class="metrica"><small>Já recebido</small><strong id="totalRecebido">R$ 0,00</strong></div>
-<div class="metrica"><small>A receber</small><strong id="totalAReceber">R$ 0,00</strong></div>
-<div class="metrica"><small>Total de vendas</small><strong id="quantidadeVendas">0</strong></div>
-<div class="metrica"><small>Clientes cadastrados</small><strong id="quantidadeClientes">0</strong></div>
-</div>
-</div>
-
-<p class="aviso">O lucro real considera o preço de venda menos o custo do produto e as taxas de cartão. Pagamentos de dívidas serão registrados sem duplicar o faturamento das vendas.</p>
-</section>
-
-<section id="clientes" class="card secao">
-<h2>Cadastro de clientes</h2>
-<form id="formCliente">
-<input type="hidden" id="clienteId">
-<label for="clienteNome">Nome do cliente</label>
-<input id="clienteNome" required placeholder="Nome completo">
-<label for="clienteTelefone">Telefone</label>
-<input id="clienteTelefone" placeholder="Telefone ou WhatsApp">
-<label for="clienteObservacao">Observações</label>
-<textarea id="clienteObservacao" rows="2" placeholder="Informações adicionais"></textarea>
-<button type="submit" id="botaoCliente">Cadastrar cliente</button>
-<button type="button" class="secundario" onclick="limparCliente()">Limpar</button>
-</form>
-
-<label for="pesquisaCliente">Pesquisar cliente</label>
-<input id="pesquisaCliente" placeholder="Digite o nome ou telefone">
-
-<div class="listas">
-<table>
-<thead><tr><th>Cliente</th><th>Telefone</th><th>Ações</th></tr></thead>
-<tbody id="listaClientes"></tbody>
-</table>
-</div>
-
-<div id="detalheCliente" class="detalhe-cliente oculto">
-<h3 id="tituloDetalheCliente">Resumo do cliente</h3>
-<div class="resultado">
-<div class="linha"><strong>Total de dívidas</strong><strong id="clienteTotalDivida">R$ 0,00</strong></div>
-<div class="linha"><strong>Total já pago</strong><strong id="clienteTotalPago">R$ 0,00</strong></div>
-<div class="linha"><strong>Saldo devedor</strong><strong id="clienteSaldoDevedor">R$ 0,00</strong></div>
-</div>
-
-<h3>Registrar pagamento</h3>
-<form id="formPagamento">
-<input type="hidden" id="pagamentoId">
-<label for="pagamentoData">Data do pagamento</label>
-<input id="pagamentoData" type="date" required>
-<label for="pagamentoValor">Valor pago (R$)</label>
-<input id="pagamentoValor" type="number" min="0.01" step="0.01" required placeholder="0,00">
-<label for="pagamentoMetodo">Forma de pagamento</label>
-<select id="pagamentoMetodo" required>
-<option value="Dinheiro">Dinheiro</option>
-<option value="Pix">Pix</option>
-<option value="Débito">Cartão de débito</option>
-<option value="Crédito à vista">Crédito à vista</option>
-<option value="Crédito parcelado">Crédito parcelado</option>
-</select>
-
-<div id="camposTaxaPagamento" class="oculto">
-<label for="pagamentoTaxa">Taxa da maquininha (%)</label>
-<input id="pagamentoTaxa" type="number" min="0" max="100" step="0.01" value="0">
-<div class="resultado">
-<div class="linha"><span>Taxa descontada</span><strong id="pagamentoTaxaValor">R$ 0,00</strong></div>
-<div class="linha"><span>Valor líquido recebido</span><strong id="pagamentoLiquido">R$ 0,00</strong></div>
-</div>
-</div>
-
-<label for="pagamentoObservacao">Observações</label>
-<textarea id="pagamentoObservacao" rows="2" placeholder="Observações opcionais"></textarea>
-<button type="submit" id="botaoPagamento">Registrar pagamento</button>
-<button type="button" class="secundario" onclick="limparPagamento()">Limpar</button>
-</form>
-
-<h3>Histórico de pagamentos</h3>
-<div class="listas">
-<table>
-<thead><tr><th>Data</th><th>Valor</th><th>Forma</th><th>Taxa</th><th>Líquido</th><th>Ações</th></tr></thead>
-<tbody id="listaPagamentos"></tbody>
-</table>
-</div>
-
-<button type="button" class="secundario" onclick="fecharDetalheCliente()">Fechar detalhes</button>
-</div>
-</section>
-
-<section id="produtos" class="card secao">
-<h2>Cadastro de produtos</h2>
-<form id="formProduto">
-<input type="hidden" id="produtoId">
-
-<label for="produtoLoja">Loja</label>
-<select id="produtoLoja" required>
-<option value="roupas">Loja de Roupas</option>
-<option value="joias">Loja de Joias</option>
-</select>
-
-<label for="produtoNome">Nome do produto</label>
-<input id="produtoNome" required placeholder="Descrição do produto">
-
-<div class="grid">
-<div>
-<label for="produtoCusto">Custo do produto (R$)</label>
-<input id="produtoCusto" type="number" min="0" step="0.01" required placeholder="0,00">
-</div>
-<div>
-<label for="produtoVenda">Preço de venda (R$)</label>
-<input id="produtoVenda" type="number" min="0" step="0.01" required placeholder="0,00">
-</div>
-</div>
-
-<div class="resultado">
-<div class="linha"><span>Lucro bruto previsto</span><strong id="produtoLucro">R$ 0,00</strong></div>
-<div class="linha"><span>Margem sobre a venda</span><strong id="produtoMargem">0,00%</strong></div>
-</div>
-
-<button type="submit" id="botaoProduto">Cadastrar produto</button>
-<button type="button" class="secundario" onclick="limparProduto()">Limpar</button>
-</form>
-
-<div class="listas">
-<table>
-<thead><tr><th>Loja</th><th>Produto</th><th>Custo</th><th>Venda</th><th>Ações</th></tr></thead>
-<tbody id="listaProdutos"></tbody>
-</table>
-</div>
-</section>
-
-<section id="vendas" class="card secao">
-<h2>Lançamento de vendas</h2>
-<form id="formVenda">
-<input type="hidden" id="vendaId">
-
-<label for="vendaLoja">Loja da venda</label>
-<select id="vendaLoja" required>
-<option value="roupas">Loja de Roupas</option>
-<option value="joias">Loja de Joias</option>
-</select>
-
-<label for="vendaData">Data da venda</label>
-<input id="vendaData" type="date" required>
-
-<label for="vendaCliente">Cliente</label>
-<select id="vendaCliente"><option value="">Venda sem cliente cadastrado</option></select>
-
-<button type="button" class="secundario" onclick="alternarCadastroRapido('cadastroRapidoCliente')">+ Cadastrar cliente nesta venda</button>
-
-<div id="cadastroRapidoCliente" class="resultado oculto">
-<h3>Novo cliente</h3>
-<label for="novoClienteNome">Nome do cliente</label>
-<input id="novoClienteNome" placeholder="Nome completo">
-<label for="novoClienteTelefone">Telefone</label>
-<input id="novoClienteTelefone" placeholder="Telefone ou WhatsApp">
-<label for="novoClienteObservacao">Observações</label>
-<textarea id="novoClienteObservacao" rows="2" placeholder="Observações adicionais"></textarea>
-<button type="button" onclick="salvarClienteRapido()">Salvar e selecionar cliente</button>
-<button type="button" class="secundario" onclick="alternarCadastroRapido('cadastroRapidoCliente')">Cancelar</button>
-</div>
-
-<label for="vendaProduto">Selecionar produto cadastrado</label>
-<select id="vendaProduto"><option value="">Venda sem produto cadastrado</option></select>
-<p class="aviso">Ao selecionar um produto, a descrição, o custo e o preço de venda serão preenchidos. Você poderá ajustar os valores nesta venda sem alterar o cadastro.</p>
-
-<label for="vendaDescricao">Descrição do produto</label>
-<input id="vendaDescricao" placeholder="Digite o nome ou descrição do produto">
-
-<div class="grid">
-<div>
-<label for="vendaCusto">Valor de custo (R$)</label>
-<input id="vendaCusto" type="number" min="0" step="0.01" required placeholder="0,00">
-</div>
-<div>
-<label for="vendaValor">Valor de venda (R$)</label>
-<input id="vendaValor" type="number" min="0" step="0.01" required placeholder="0,00">
-</div>
-</div>
-
-<div class="resultado">
-<div class="linha"><span>Lucro bruto</span><strong id="vendaLucroBruto">R$ 0,00</strong></div>
-<div class="linha"><span>Margem sobre a venda</span><strong id="vendaMargem">0,00%</strong></div>
-</div>
-
-<label for="vendaPagamento">Forma de pagamento</label>
-<select id="vendaPagamento">
-<option value="Dinheiro">Dinheiro</option>
-<option value="Pix">Pix</option>
-<option value="Débito">Cartão de débito</option>
-<option value="Crédito à vista">Crédito à vista</option>
-<option value="Crédito parcelado">Crédito parcelado</option>
-<option value="Fiado">Fiado</option>
-</select>
-
-<div class="grid">
-<div>
-<label for="vendaTaxa">Taxa da maquininha (%)</label>
-<input id="vendaTaxa" type="number" min="0" max="100" step="0.01" value="0">
-</div>
-<div>
-<label for="vendaParcelas">Número de parcelas</label>
-<select id="vendaParcelas">
-<option value="1">1 vez</option><option value="2">2 vezes</option>
-<option value="3">3 vezes</option><option value="4">4 vezes</option>
-<option value="5">5 vezes</option><option value="6">6 vezes</option>
-<option value="7">7 vezes</option><option value="8">8 vezes</option>
-<option value="9">9 vezes</option><option value="10">10 vezes</option>
-<option value="11">11 vezes</option><option value="12">12 vezes</option>
-</select>
-</div>
-</div>
-
-<label for="vendaStatus">Situação do pagamento</label>
-<select id="vendaStatus">
-<option value="recebido">Recebido</option>
-<option value="pendente">A receber</option>
-</select>
-
-<div class="resultado">
-<div class="linha"><span>Taxa descontada</span><strong id="vendaTaxaValor">R$ 0,00</strong></div>
-<div class="linha"><span>Valor líquido após taxa</span><strong id="vendaLiquido">R$ 0,00</strong></div>
-<div class="linha"><span>Lucro real</span><strong id="vendaLucroReal">R$ 0,00</strong></div>
-</div>
-
-<label for="vendaObservacao">Observações</label>
-<textarea id="vendaObservacao" rows="2" placeholder="Observações sobre a venda"></textarea>
-
-<button type="submit" id="botaoVenda">Registrar venda</button>
-<button type="button" class="secundario" onclick="limparVenda()">Limpar</button>
-</form>
-</section>
-
-<section id="historico" class="card secao">
-<h2>Histórico de vendas</h2>
-
-<div class="filtros">
-<div>
-<label for="filtroHistorico">Filtrar por loja</label>
-<select id="filtroHistorico">
-<option value="todas">Todas as lojas</option>
-<option value="roupas">Loja de Roupas</option>
-<option value="joias">Loja de Joias</option>
-</select>
-</div>
-<div>
-<label for="filtroMesHistorico">Filtrar por mês</label>
-<input id="filtroMesHistorico" type="month">
-</div>
-</div>
-
-<div class="listas">
-<table>
-<thead>
-<tr><th>Data</th><th>Loja</th><th>Produto</th><th>Venda</th><th>Taxa</th><th>Lucro real</th><th>Situação</th><th>Ações</th></tr>
-</thead>
-<tbody id="listaVendas"></tbody>
-</table>
-</div>
-</section>
-
-<section class="card">
-<button class="secundario" onclick="bloquearAplicativo()">Bloquear aplicativo</button>
-<p class="aviso">Os dados serão armazenados neste aparelho e, quando conectado à conta, sincronizados com segurança com a nuvem. Mantenha também seus backups periódicos.</p>
-</section>
-</div>
-</main>
-
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=12"></script>
-
-<script>
-if ('serviceWorker' in navigator) {
- window.addEventListener('load', () => {
-  navigator.serviceWorker.register('./sw.js').catch(console.error);
- });
+function nomeLoja(loja) {
+  return loja === 'joias' ? 'Joias' : 'Roupas';
 }
-</script>
-</body>
-</html>
+
+function formatarData(data) {
+  if (!data) return '';
+
+  const partes = String(data).split('-');
+
+  return partes.length === 3
+    ? `${partes[2]}/${partes[1]}/${partes[0]}`
+    : data;
+}
+
+function dataHoje() {
+  const agora = new Date();
+  const ano = agora.getFullYear();
+  const mes = String(agora.getMonth() + 1).padStart(2, '0');
+  const dia = String(agora.getDate()).padStart(2, '0');
+
+  return `${ano}-${mes}-${dia}`;
+}
+
+function escapar(valor) {
+  return String(valor ?? '').replace(/[&<>"']/g, caractere => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[caractere]);
+}
+
+function elementoExiste(id) {
+  return !!$(id);
+}
+
+/* =========================================
+   SUPABASE
+========================================= */
+
+function atualizarBotoesNuvem() {
+  if (!supabaseClient) return;
+
+  supabaseClient.auth.getSession().then(({ data, error }) => {
+    if (error) return;
+
+    const conectado = !!data.session;
+
+    if ($('botaoCriarContaNuvem')) {
+      $('botaoCriarContaNuvem').classList.toggle('oculto', conectado);
+    }
+
+    if ($('botaoEntrarNuvem')) {
+      $('botaoEntrarNuvem').classList.toggle('oculto', conectado);
+    }
+
+    if ($('botaoSairNuvem')) {
+      $('botaoSairNuvem').classList.toggle('oculto', !conectado);
+    }
+
+    if (conectado) {
+      mostrarStatusNuvem(
+        'Conta conectada. A sincronização está disponível.'
+      );
+    } else {
+      mostrarStatusNuvem(
+        'Conta da nuvem desconectada. Entre na nuvem para sincronizar seus dados.'
+      );
+    }
+  });
+}
+
+function iniciarSupabase() {
+  if (!window.supabase) {
+    mostrarStatusNuvem('Biblioteca Supabase indisponível.');
+    return;
+  }
+
+  try {
+    supabaseClient = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY
+    );
+  } catch (erro) {
+    console.error('Falha ao inicializar o Supabase:', erro);
+    mostrarStatusNuvem('Falha ao inicializar o Supabase: ' + (erro.message || 'erro desconhecido'));
+    return;
+  }
+
+  supabaseClient.auth.onAuthStateChange((evento) => {
+    atualizarBotoesNuvem();
+
+    if (evento === 'SIGNED_IN' && chaveCriptografia) {
+      setTimeout(() => sincronizarComNuvem(), 0);
+    }
+
+    if (evento === 'SIGNED_OUT') {
+      mostrarStatusNuvem('Conta da nuvem desconectada.');
+    }
+  });
+
+  atualizarBotoesNuvem();
+
+  supabaseClient.auth.getSession().then(({ data, error }) => {
+    if (error) {
+      mostrarStatusNuvem('Não foi possível verificar a conta.');
+      return;
+    }
+
+    if (data.session) {
+      mostrarStatusNuvem('Conta conectada. Verificando sincronização...');
+
+      if (chaveCriptografia) sincronizarComNuvem();
+    }
+  });
+}
+
+async function criarContaNuvem() {
+  if (!supabaseClient) {
+    alert('A conexão com o Supabase não foi inicializada.');
+    return;
+  }
+
+  const email = $('emailNuvem').value.trim();
+  const senha = $('senhaNuvem').value;
+
+  if (!email || !senha || senha.length < 6) {
+    alert('Informe um e-mail válido e uma senha com pelo menos 6 caracteres.');
+    return;
+  }
+
+  mostrarStatusNuvem('Criando sua conta...');
+
+  const { data, error } = await supabaseClient.auth.signUp({
+    email,
+    password: senha
+  });
+
+  if (error) {
+    mostrarStatusNuvem(error.message);
+    alert('Não foi possível criar a conta: ' + error.message);
+    return;
+  }
+
+  if (data.session) {
+    mostrarStatusNuvem('Conta criada e conectada com sucesso.');
+
+    if (chaveCriptografia) await sincronizarComNuvem();
+  } else {
+    mostrarStatusNuvem(
+      'Conta criada. Verifique seu e-mail para confirmar o cadastro.'
+    );
+
+    alert('Confira seu e-mail para confirmar a conta Supabase.');
+  }
+
+  atualizarBotoesNuvem();
+}
+
+async function entrarNuvem() {
+  if (!supabaseClient) {
+    alert('A conexão com o Supabase não foi inicializada.');
+    return;
+  }
+
+  const email = $('emailNuvem').value.trim();
+  const senha = $('senhaNuvem').value;
+
+  if (!email || !senha) {
+    alert('Informe o e-mail e a senha da nuvem.');
+    return;
+  }
+
+  mostrarStatusNuvem('Conectando à nuvem...');
+
+  const { error } = await supabaseClient.auth.signInWithPassword({
+    email,
+    password: senha
+  });
+
+  if (error) {
+    mostrarStatusNuvem(error.message);
+    alert('Não foi possível entrar: ' + error.message);
+    return;
+  }
+
+  $('senhaNuvem').value = '';
+
+  atualizarBotoesNuvem();
+  mostrarStatusNuvem('Conta conectada.');
+
+  try {
+    await prepararAcessoNuvem();
+    atualizarTelaAcesso();
+  } catch (erro) {
+    mostrarStatusNuvem('Não foi possível verificar os dados da nuvem: ' + erro.message);
+    alert('A conta foi conectada, mas não foi possível verificar o cadastro remoto. Não crie uma nova senha ainda. Tente novamente.');
+    return;
+  }
+
+  if (chaveCriptografia) await sincronizarComNuvem();
+}
+
+async function sairNuvem() {
+  if (!supabaseClient) return;
+
+  if (!confirm('Deseja desconectar a conta da nuvem?')) return;
+
+  const { error } = await supabaseClient.auth.signOut();
+
+  if (error) {
+    alert('Não foi possível sair: ' + error.message);
+    return;
+  }
+
+  atualizarBotoesNuvem();
+
+  mostrarStatusNuvem(
+    'Conta desconectada. Os dados locais foram preservados.'
+  );
+}
+
+async function obterRegistroNuvem() {
+  const { data: sessaoData, error: erroSessao } =
+    await supabaseClient.auth.getSession();
+
+  if (erroSessao) throw erroSessao;
+
+  const sessao = sessaoData.session;
+
+  if (!sessao) {
+    throw new Error('Entre na conta da nuvem primeiro.');
+  }
+
+  const { data, error } = await supabaseClient
+    .from(TABELA_NUVEM)
+    .select('user_id,password_metadata,encrypted_data,updated_at')
+    .eq('user_id', sessao.user.id)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  return { data, sessao };
+}
+
+/*
+  Em um aparelho novo, recupera SOMENTE os metadados públicos da senha
+  depois da autenticação Supabase. Isso permite validar a senha do app
+  e descriptografar o registro remoto sem criar uma chave incompatível.
+  Nunca envia dados nesta etapa.
+*/
+async function prepararAcessoNuvem() {
+  if (!supabaseClient) return true;
+
+  const { data: sessaoData, error: erroSessao } =
+    await supabaseClient.auth.getSession();
+
+  if (erroSessao) throw erroSessao;
+  if (!sessaoData.session) return true;
+
+  if (localStorage.getItem(CHAVE_SENHA)) return true;
+
+  mostrarStatusNuvem('Verificando se já existe um cadastro na nuvem...');
+
+  const { data: remoto } = await obterRegistroNuvem();
+
+  if (!remoto) {
+    mostrarStatusNuvem('Conta conectada. Você pode criar uma senha do aplicativo.');
+    return true;
+  }
+
+  const meta = typeof remoto.password_metadata === 'string'
+    ? JSON.parse(remoto.password_metadata)
+    : remoto.password_metadata;
+
+  if (!meta || !meta.salt || !meta.iv || !meta.teste) {
+    throw new Error('Os dados de segurança da nuvem estão incompletos.');
+  }
+
+  localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
+  mostrarStatusNuvem('Cadastro encontrado na nuvem. Digite a senha original do aplicativo.');
+  return true;
+}
+
+function atualizarTelaAcesso() {
+  const existeSenha = !!localStorage.getItem(CHAVE_SENHA);
+
+  $('campoConfirmacao').classList.toggle('oculto', existeSenha);
+  $('tituloAcesso').textContent = existeSenha ? 'Acesso protegido' : 'Crie sua senha';
+  $('descricaoAcesso').textContent = existeSenha
+    ? 'Digite sua senha para entrar no aplicativo.'
+    : 'Escolha uma senha pessoal com pelo menos 8 caracteres.';
+  $('botaoAcesso').textContent = existeSenha ? 'Entrar' : 'Criar minha senha';
+}
+
+/* =========================================
+   ENVIO DOS DADOS PARA A NUVEM
+========================================= */
+
+async function enviarDadosNuvem() {
+  if (!supabaseClient) {
+    throw new Error('A conexão com a nuvem não está disponível.');
+  }
+
+  if (!chaveCriptografia || !metadadosSenha) {
+    throw new Error(
+      'O aplicativo não está desbloqueado ou a criptografia não está pronta.'
+    );
+  }
+
+  const { data: sessaoData, error: erroSessao } =
+    await supabaseClient.auth.getSession();
+
+  if (erroSessao) throw erroSessao;
+
+  const sessao = sessaoData.session;
+
+  if (!sessao) {
+    throw new Error('Entre na conta da nuvem antes de sincronizar.');
+  }
+
+  const registro = localStorage.getItem(CHAVE_DADOS);
+
+  if (!registro) {
+    throw new Error(
+      'Não há dados criptografados salvos neste aparelho para enviar.'
+    );
+  }
+
+  const payload = {
+    user_id: sessao.user.id,
+    password_metadata: metadadosSenha,
+    encrypted_data: registro,
+    updated_at: new Date().toISOString()
+  };
+
+  const { error } = await supabaseClient
+    .from(TABELA_NUVEM)
+    .upsert(payload, { onConflict: 'user_id' });
+
+  if (error) throw error;
+
+  envioNuvemPendente = false;
+
+  mostrarStatusNuvem(
+    'Sincronização concluída em ' +
+    new Date().toLocaleString('pt-BR')
+  );
+
+  return true;
+}
+
+async function sincronizarComNuvem() {
+  if (
+    !supabaseClient ||
+    !chaveCriptografia ||
+    sincronizacaoEmAndamento ||
+    carregandoNuvem ||
+    saidaSincronizando
+  ) return;
+
+  sincronizacaoEmAndamento = true;
+
+  try {
+    mostrarStatusNuvem('Sincronizando dados...');
+
+    const { data: registro } = await obterRegistroNuvem();
+
+    if (!registro) {
+      await enviarDadosNuvem();
+
+      mostrarStatusNuvem(
+        'Primeiro envio concluído. Dados protegidos na nuvem.'
+      );
+
+      return;
+    }
+
+    const meta = typeof registro.password_metadata === 'string'
+      ? JSON.parse(registro.password_metadata)
+      : registro.password_metadata;
+
+    if (!meta || !meta.salt || !meta.iv || !meta.teste) {
+      throw new Error('Metadados de criptografia inválidos na nuvem.');
+    }
+
+    const chaveRemota = await derivarChave(
+      senhaAplicativoAtual,
+      new Uint8Array(meta.salt)
+    );
+
+    const teste = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: new Uint8Array(meta.iv)
+      },
+      chaveRemota,
+      new Uint8Array(meta.teste)
+    );
+
+    if (decoder.decode(teste) !== 'DS Fashion') {
+      throw new Error(
+        'A senha do aplicativo não corresponde aos dados da nuvem.'
+      );
+    }
+
+    const conteudo = typeof registro.encrypted_data === 'string'
+      ? JSON.parse(registro.encrypted_data)
+      : registro.encrypted_data;
+
+    const resultado = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: new Uint8Array(conteudo.iv)
+      },
+      chaveRemota,
+      new Uint8Array(conteudo.dados)
+    );
+
+    const carregado = JSON.parse(decoder.decode(resultado));
+
+    const novosDados = {
+      clientes: Array.isArray(carregado.clientes) ? carregado.clientes : [],
+      produtos: Array.isArray(carregado.produtos) ? carregado.produtos : [],
+      vendas: Array.isArray(carregado.vendas) ? carregado.vendas : [],
+      pagamentos: Array.isArray(carregado.pagamentos) ? carregado.pagamentos : []
+    };
+
+    const localExiste = !!localStorage.getItem(CHAVE_DADOS);
+
+    if (localExiste) {
+      const carregarRemoto = confirm(
+        'Encontramos dados sincronizados na nuvem.\n\n' +
+        'OK: carregar os dados da nuvem neste aparelho.\n' +
+        'Cancelar: manter os dados que já estão neste aparelho.'
+      );
+
+      if (!carregarRemoto) {
+        const enviarLocal = confirm(
+          'Os dados locais foram preservados.\n\n' +
+          'Deseja enviar os dados deste aparelho para a nuvem?\n' +
+          'Isso substituirá a cópia remota desta conta.'
+        );
+
+        if (enviarLocal) {
+          await enviarDadosNuvem();
+          mostrarStatusNuvem('Dados locais enviados para a nuvem com sucesso.');
+        } else {
+          mostrarStatusNuvem('Dados locais mantidos. A nuvem não foi alterada.');
+        }
+        return;
+      }
+    }
+
+    carregandoNuvem = true;
+
+    dados = novosDados;
+    normalizarDadosFinanceiros();
+    chaveCriptografia = chaveRemota;
+    metadadosSenha = meta;
+
+    localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
+
+    await salvarLocalSemNuvem();
+
+    carregandoNuvem = false;
+
+    atualizarTudo();
+
+    mostrarStatusNuvem('Dados da nuvem carregados com sucesso.');
+
+  } catch (erro) {
+    carregandoNuvem = false;
+
+    console.error('Erro na sincronização:', erro);
+
+    mostrarStatusNuvem('Falha na sincronização: ' + erro.message);
+
+  } finally {
+    carregandoNuvem = false;
+    sincronizacaoEmAndamento = false;
+
+    if (
+      envioNuvemPendente &&
+      chaveCriptografia &&
+      supabaseClient &&
+      !saidaSincronizando
+    ) {
+      try {
+        const { data } = await supabaseClient.auth.getSession();
+
+        if (data.session) await enviarDadosNuvem();
+
+      } catch (erro) {
+        console.error('Erro ao concluir envio pendente:', erro);
+
+        mostrarStatusNuvem(
+          'Dados salvos no aparelho. Envio pendente: ' + erro.message
+        );
+      }
+    }
+  }
+}
+
+/* =========================================
+   CRIPTOGRAFIA
+========================================= */
+
+async function derivarChave(senha, salt) {
+  const material = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(senha),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations: 250000,
+      hash: 'SHA-256'
+    },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function criarMetadadosSenha(senha) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const chave = await derivarChave(senha, salt);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+
+  const teste = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    chave,
+    encoder.encode('DS Fashion')
+  );
+
+  return {
+    chave,
+    metadados: {
+      salt: Array.from(salt),
+      iv: Array.from(iv),
+      teste: Array.from(new Uint8Array(teste))
+    }
+  };
+}
+
+/* =========================================
+   SALVAMENTO LOCAL E BACKUP
+========================================= */
+
+async function salvarLocalSemNuvem() {
+  if (!chaveCriptografia) {
+    throw new Error('Aplicativo bloqueado.');
+  }
+
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+
+  const criptografado = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    chaveCriptografia,
+    encoder.encode(JSON.stringify(dados))
+  );
+
+  const registro = JSON.stringify({
+    iv: Array.from(iv),
+    dados: Array.from(new Uint8Array(criptografado))
+  });
+
+  localStorage.setItem(CHAVE_DADOS, registro);
+
+  const backup = {
+    versao: 2,
+    data: new Date().toISOString(),
+    senha: localStorage.getItem(CHAVE_SENHA),
+    dados: registro
+  };
+
+  localStorage.setItem(CHAVE_BACKUP, JSON.stringify(backup));
+
+  atualizarStatusBackup();
+}
+
+async function salvarDados() {
+  if (!chaveCriptografia) {
+    throw new Error('Aplicativo bloqueado.');
+  }
+
+  const operacao = salvamentoEmAndamento
+    .catch(() => {})
+    .then(async () => {
+      await salvarLocalSemNuvem();
+
+      if (carregandoNuvem || !supabaseClient) return;
+
+      const { data, error } = await supabaseClient.auth.getSession();
+
+      if (error) {
+        console.error('Erro ao verificar sessão:', error);
+        return;
+      }
+
+      if (!data.session) return;
+
+      if (sincronizacaoEmAndamento || saidaSincronizando) {
+        envioNuvemPendente = true;
+
+        mostrarStatusNuvem(
+          'Dados salvos no aparelho. Envio para a nuvem aguardando sincronização.'
+        );
+
+        return;
+      }
+
+      try {
+        await enviarDadosNuvem();
+      } catch (erro) {
+        console.error('Erro ao enviar dados para a nuvem:', erro);
+
+        envioNuvemPendente = true;
+
+        mostrarStatusNuvem(
+          'Dados salvos no aparelho. Falha ao sincronizar: ' +
+          erro.message
+        );
+      }
+    });
+
+  salvamentoEmAndamento = operacao;
+
+  return operacao;
+}
+
+async function carregarDados() {
+  const registro = localStorage.getItem(CHAVE_DADOS);
+
+  if (!registro) {
+    dados = {
+      clientes: [],
+      produtos: [],
+      vendas: [],
+      pagamentos: []
+    };
+
+    return;
+  }
+
+  const item = JSON.parse(registro);
+
+  const resultado = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: new Uint8Array(item.iv)
+    },
+    chaveCriptografia,
+    new Uint8Array(item.dados)
+  );
+
+  const carregado = JSON.parse(decoder.decode(resultado));
+
+  dados = {
+    clientes: Array.isArray(carregado.clientes) ? carregado.clientes : [],
+    produtos: Array.isArray(carregado.produtos) ? carregado.produtos : [],
+    vendas: Array.isArray(carregado.vendas) ? carregado.vendas : [],
+    pagamentos: Array.isArray(carregado.pagamentos) ? carregado.pagamentos : []
+  };
+
+  normalizarDadosFinanceiros();
+  await salvarLocalSemNuvem();
+}
+
+/* =========================================
+   SENHA E ACESSO
+========================================= */
+
+async function configurarSenha() {
+  const senha = $('senha').value;
+  const confirmacao = $('confirmacao').value;
+
+  if (senha.length < 8) {
+    mostrarMensagem('A senha precisa ter pelo menos 8 caracteres.');
+    return;
+  }
+
+  if (senha !== confirmacao) {
+    mostrarMensagem('As senhas não são iguais.');
+    return;
+  }
+
+  try {
+    const resultado = await criarMetadadosSenha(senha);
+
+    chaveCriptografia = resultado.chave;
+    metadadosSenha = resultado.metadados;
+    senhaAplicativoAtual = senha;
+
+    localStorage.setItem(
+      CHAVE_SENHA,
+      JSON.stringify(metadadosSenha)
+    );
+
+    dados = {
+      clientes: [],
+      produtos: [],
+      vendas: [],
+      pagamentos: []
+    };
+
+    await salvarLocalSemNuvem();
+
+    await entrarNoAplicativo();
+
+  } catch (erro) {
+    console.error(erro);
+    chaveCriptografia = null;
+
+    mostrarMensagem('Erro ao configurar a senha. Tente novamente.');
+  }
+}
+
+async function verificarSenha() {
+  const senha = $('senha').value;
+  const registroSalvo = localStorage.getItem(CHAVE_SENHA);
+
+  if (!senha) {
+    mostrarMensagem('Digite sua senha.');
+    return;
+  }
+
+  if (!registroSalvo) {
+    mostrarMensagem('Configuração de senha não encontrada.');
+    return;
+  }
+
+  try {
+    const registro = JSON.parse(registroSalvo);
+
+    chaveCriptografia = await derivarChave(
+      senha,
+      new Uint8Array(registro.salt)
+    );
+
+    const resultado = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: new Uint8Array(registro.iv)
+      },
+      chaveCriptografia,
+      new Uint8Array(registro.teste)
+    );
+
+    if (decoder.decode(resultado) !== 'DS Fashion') {
+      throw new Error('Senha inválida');
+    }
+
+    senhaAplicativoAtual = senha;
+    metadadosSenha = registro;
+
+    await carregarDados();
+    await entrarNoAplicativo();
+
+  } catch (erro) {
+    console.error(erro);
+
+    chaveCriptografia = null;
+    senhaAplicativoAtual = '';
+
+    mostrarMensagem('Senha incorreta ou dados indisponíveis.');
+  }
+}
+
+async function entrarNoAplicativo() {
+  $('telaAcesso').classList.add('oculto');
+  $('aplicativo').classList.remove('oculto');
+
+  $('senha').value = '';
+  $('confirmacao').value = '';
+
+  mostrarMensagem('');
+
+  criarPainelBackup();
+  atualizarTudo();
+
+  if (supabaseClient) {
+    const { data } = await supabaseClient.auth.getSession();
+
+    if (data.session) sincronizarComNuvem();
+  }
+}
+
+/* =========================================
+   BLOQUEAR APLICATIVO
+========================================= */
+
+function bloquearAplicativo(confirmar = true) {
+  if (confirmar && !confirm('Deseja bloquear o aplicativo?')) return false;
+
+  chaveCriptografia = null;
+  senhaAplicativoAtual = '';
+  clienteDetalhadoId = null;
+
+  $('aplicativo').classList.add('oculto');
+  $('telaAcesso').classList.remove('oculto');
+
+  $('senha').value = '';
+  $('confirmacao').value = '';
+
+  mostrarMensagem('');
+
+  return true;
+}
+
+/* =========================================
+   NOVA FUNÇÃO: SALVAR, SINCRONIZAR E SAIR
+========================================= */
+
+async function sincronizarESair() {
+  const botao = $('botaoSairSincronizando');
+  const status = $('statusSaidaNuvem');
+
+  if (!chaveCriptografia) {
+    alert('Desbloqueie o aplicativo antes de sair e sincronizar.');
+    return;
+  }
+
+  if (saidaSincronizando) return;
+
+  if (sincronizacaoEmAndamento || carregandoNuvem) {
+    alert(
+      'Existe uma sincronização em andamento. Aguarde ela terminar antes de sair.'
+    );
+    return;
+  }
+
+  saidaSincronizando = true;
+
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = 'Sincronizando...';
+  }
+
+  if (status) {
+    status.textContent = 'Aguardando os salvamentos pendentes...';
+  }
+
+  mostrarStatusNuvem('Preparando sincronização para sair...');
+
+  try {
+    // 1. Aguarda qualquer salvamento que já esteja em andamento.
+    await salvamentoEmAndamento;
+
+    // 2. Faz um salvamento local final, com os dados atuais.
+    const salvamentoFinal = salvamentoEmAndamento
+      .catch(() => {})
+      .then(() => salvarLocalSemNuvem());
+
+    salvamentoEmAndamento = salvamentoFinal;
+
+    await salvamentoFinal;
+
+    if (status) {
+      status.textContent = 'Dados salvos neste aparelho. Verificando a nuvem...';
+    }
+
+    // 3. Verifica se o Supabase está inicializado.
+    if (!supabaseClient) {
+      throw new Error(
+        'A conexão com a nuvem não está disponível. Verifique a conexão e tente novamente.'
+      );
+    }
+
+    if (!metadadosSenha || !senhaAplicativoAtual) {
+      throw new Error(
+        'Não foi possível validar a criptografia do aplicativo.'
+      );
+    }
+
+    // 4. Confirma que existe uma sessão válida.
+    const { data, error } = await supabaseClient.auth.getSession();
+
+    if (error) throw error;
+
+    if (!data.session) {
+      throw new Error(
+        'Você não está conectado à conta da nuvem. Entre na sua conta e tente novamente.'
+      );
+    }
+
+    if (status) {
+      status.textContent = 'Enviando dados criptografados para a nuvem...';
+    }
+
+    mostrarStatusNuvem('Enviando os dados para o Supabase...');
+
+    // 5. Envia o registro criptografado e exige confirmação de sucesso.
+    const enviado = await enviarDadosNuvem();
+
+    if (enviado !== true) {
+      throw new Error(
+        'A nuvem não confirmou o recebimento dos dados.'
+      );
+    }
+
+    // 6. Só bloqueia depois da confirmação do envio.
+    if (status) {
+      status.textContent = 'Sincronização concluída. Aplicativo bloqueado.';
+    }
+
+    mostrarStatusNuvem(
+      'Dados sincronizados com sucesso. Aplicativo bloqueado.'
+    );
+
+    alert(
+      'Dados sincronizados com sucesso!\n\n' +
+      'Seus dados estão salvos neste aparelho e na nuvem. ' +
+      'O aplicativo será bloqueado agora.'
+    );
+
+    bloquearAplicativo(false);
+
+  } catch (erro) {
+    console.error('Falha ao sair e sincronizar:', erro);
+
+    const mensagem = erro && erro.message
+      ? erro.message
+      : 'Erro desconhecido ao sincronizar.';
+
+    // Os dados locais não são apagados nem o aplicativo é bloqueado.
+    if (status) {
+      status.textContent =
+        'Falha na sincronização. Seus dados continuam salvos neste aparelho.';
+    }
+
+    mostrarStatusNuvem(
+      'Dados locais preservados. Não foi possível concluir a sincronização: ' +
+      mensagem
+    );
+
+    alert(
+      'Não foi possível sincronizar com a nuvem.\n\n' +
+      mensagem +
+      '\n\nO aplicativo continuará aberto e seus dados locais foram preservados.'
+    );
+
+  } finally {
+    saidaSincronizando = false;
+
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = 'Sair e sincronizar com a nuvem';
+    }
+  }
+}
+
+/* =========================================
+   BACKUP
+========================================= */
+
+function criarPainelBackup() {
+  if ($('painelBackup')) return;
+
+  const painel = document.createElement('div');
+
+  painel.id = 'painelBackup';
+
+  painel.style.cssText = `
+    margin:12px;
+    padding:14px;
+    border-radius:12px;
+    background:#f1edf5;
+    color:#24152f;
+  `;
+
+  painel.innerHTML = `
+    <strong>Segurança dos seus dados</strong>
+
+    <p id="statusBackup" style="font-size:13px;margin:8px 0;">
+      Salvamento automático ativado.
+    </p>
+
+    <button type="button" id="botaoBackupIcloud"
+      style="padding:10px 14px;border:0;border-radius:8px;
+      background:#24152f;color:white;">
+      Exportar backup para iCloud / Arquivos
+    </button>
+
+    <button type="button" id="botaoSairSincronizando"
+      style="display:block;margin-top:10px;padding:10px 14px;
+      border:0;border-radius:8px;background:#176b45;color:white;">
+      Sair e sincronizar com a nuvem
+    </button>
+
+    <p id="statusSaidaNuvem"
+      style="font-size:13px;margin:8px 0 0;">
+    </p>
+  `;
+
+  const nav = $('aplicativo').querySelector('nav');
+
+  if (nav) {
+    nav.parentNode.insertBefore(painel, nav);
+  } else {
+    $('aplicativo').prepend(painel);
+  }
+
+  // Mantém a exportação manual original.
+  $('botaoBackupIcloud').addEventListener('click', exportarBackup);
+
+  // Novo botão para sincronizar e bloquear o aplicativo.
+  $('botaoSairSincronizando').addEventListener(
+    'click',
+    sincronizarESair
+  );
+
+  atualizarStatusBackup();
+}
+
+function atualizarStatusBackup() {
+  const status = $('statusBackup');
+  if (!status) return;
+
+  const backup = localStorage.getItem(CHAVE_BACKUP);
+
+  if (!backup) {
+    status.textContent = 'Aguardando primeiro salvamento.';
+    return;
+  }
+
+  try {
+    const item = JSON.parse(backup);
+
+    status.textContent =
+      'Backup automático atualizado em ' +
+      new Date(item.data).toLocaleString('pt-BR');
+
+  } catch {
+    status.textContent = 'Backup disponível no aparelho.';
+  }
+}
+
+async function exportarBackup() {
+  try {
+    await salvamentoEmAndamento;
+
+    const backupSalvo = localStorage.getItem(CHAVE_BACKUP);
+
+    if (!backupSalvo) {
+      alert('Ainda não existe um backup para exportar.');
+      return;
+    }
+
+    const arquivo = new File(
+      [
+        JSON.stringify({
+          aplicativo: 'Controle DS Fashion',
+          formato: 'Backup criptografado',
+          backup: JSON.parse(backupSalvo)
+        }, null, 2)
+      ],
+      'backup-ds-fashion.json',
+      { type: 'application/json' }
+    );
+
+    if (
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [arquivo] })
+    ) {
+      await navigator.share({
+        files: [arquivo],
+        title: 'Backup Controle DS Fashion'
+      });
+
+      return;
+    }
+
+    const url = URL.createObjectURL(arquivo);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = 'backup-ds-fashion.json';
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert('Backup exportado. Escolha onde deseja guardar o arquivo.');
+
+  } catch (erro) {
+    if (erro.name === 'AbortError') return;
+
+    console.error(erro);
+
+    alert('Não foi possível exportar o backup.');
+  }
+}
+
+/* =========================================
+   NAVEGAÇÃO
+========================================= */
+
+function abrirSecao(id, botao) {
+  document.querySelectorAll('.secao').forEach(secao => {
+    secao.classList.remove('ativa');
+  });
+
+  document.querySelectorAll('nav button').forEach(btn => {
+    btn.classList.remove('ativo');
+  });
+
+  if ($(id)) $(id).classList.add('ativa');
+
+  if (botao) botao.classList.add('ativo');
+}
+
+function atualizarTudo() {
+  atualizarClientes();
+  atualizarProdutos();
+  atualizarVendas();
+  atualizarPainel();
+  atualizarSeletores();
+  atualizarMargens();
+  atualizarRanking();
+
+  if (clienteDetalhadoId) atualizarDetalheCliente();
+}
+
+/* =========================================
+   CLIENTES
+========================================= */
+
+function limparCliente() {
+  $('formCliente').reset();
+  $('clienteId').value = '';
+  $('botaoCliente').textContent = 'Cadastrar cliente';
+}
+
+function atualizarClientes() {
+  const pesquisa = $('pesquisaCliente').value.toLowerCase();
+  const lista = $('listaClientes');
+
+  const filtrados = dados.clientes.filter(c =>
+    (c.nome || '').toLowerCase().includes(pesquisa) ||
+    (c.telefone || '').toLowerCase().includes(pesquisa)
+  );
+
+  lista.innerHTML = '';
+
+  if (!filtrados.length) {
+    lista.innerHTML =
+      '<tr><td colspan="3" class="vazio">Nenhum cliente cadastrado.</td></tr>';
+    return;
+  }
+
+  filtrados.forEach(c => {
+    const tr = document.createElement('tr');
+
+    tr.innerHTML = `
+      <td>
+        <strong>${escapar(c.nome)}</strong>
+        <button type="button"
+          style="margin-top:6px;padding:7px 10px;font-size:12px"
+          onclick="abrirDetalheCliente('${escapar(c.id)}')">
+          Dívidas
+        </button>
+      </td>
+      <td>${escapar(c.telefone || '-')}</td>
+      <td>
+        <div class="acoes">
+          <button type="button" onclick="editarCliente('${escapar(c.id)}')">Editar</button>
+          <button type="button" class="perigo"
+            onclick="excluirCliente('${escapar(c.id)}')">Excluir</button>
+        </div>
+      </td>`;
+
+    lista.appendChild(tr);
+  });
+}
+
+$('formCliente').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  const id = $('clienteId').value;
+  const anterior = dados.clientes.find(c => c.id === id);
+
+  const cliente = {
+    ...(anterior || {}),
+    id: id || gerarId(),
+    nome: $('clienteNome').value.trim(),
+    telefone: $('clienteTelefone').value.trim(),
+    observacao: $('clienteObservacao').value.trim()
+  };
+
+  if (!cliente.nome) return;
+
+  if (id) {
+    const indice = dados.clientes.findIndex(c => c.id === id);
+    if (indice >= 0) dados.clientes[indice] = cliente;
+  } else {
+    dados.clientes.push(cliente);
+  }
+
+  await salvarDados();
+
+  limparCliente();
+  atualizarTudo();
+
+  alert('Cliente salvo com sucesso!');
+});
+
+function editarCliente(id) {
+  const c = dados.clientes.find(item => item.id === id);
+  if (!c) return;
+
+  $('clienteId').value = c.id;
+  $('clienteNome').value = c.nome || '';
+  $('clienteTelefone').value = c.telefone || '';
+  $('clienteObservacao').value = c.observacao || '';
+
+  $('botaoCliente').textContent = 'Salvar alterações';
+
+  abrirSecao('clientes', document.querySelectorAll('nav button')[1]);
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function excluirCliente(id) {
+  const possuiVendas = dados.vendas.some(v => obterClienteIdRelacionado(v) === String(id));
+  const possuiPagamentos = dados.pagamentos.some(p => obterClienteIdRelacionado(p) === String(id));
+
+  let aviso = 'Deseja realmente excluir este cliente?';
+
+  if (possuiVendas || possuiPagamentos) {
+    aviso =
+      'Este cliente possui histórico de vendas ou pagamentos. ' +
+      'O cadastro será excluído, mas as movimentações serão mantidas. Deseja continuar?';
+  }
+
+  if (!confirm(aviso)) return;
+
+  dados.clientes = dados.clientes.filter(c => c.id !== id);
+
+  if (clienteDetalhadoId === id) fecharDetalheCliente();
+
+  await salvarDados();
+  atualizarTudo();
+}
+
+$('pesquisaCliente').addEventListener('input', atualizarClientes);
+
+/* =========================================
+   DÍVIDAS E PAGAMENTOS
+========================================= */
+
+// Compatibilidade com cadastros de versões anteriores: algumas vendas podem
+// ter guardado o vínculo do cliente em campos com nomes diferentes.
+function obterClienteIdRelacionado(registro) {
+  if (!registro) return '';
+
+  const direto = registro.clienteId || registro.cliente_id ||
+    registro.idCliente || registro.client_id;
+  if (direto) return String(direto);
+
+  const cliente = registro.cliente;
+  if (cliente && typeof cliente === 'object') {
+    const id = cliente.id || cliente.clienteId || cliente.cliente_id;
+    if (id) return String(id);
+  } else if (typeof cliente === 'string') {
+    const porId = dados.clientes.find(c => String(c.id) === cliente);
+    if (porId) return String(porId.id);
+  }
+
+  const nome = String(registro.clienteNome || registro.nomeCliente ||
+    registro.nome_cliente || (typeof cliente === 'string' ? cliente : '')).trim().toLocaleLowerCase('pt-BR');
+  if (!nome) return '';
+
+  const encontrados = dados.clientes.filter(c =>
+    String(c.nome || '').trim().toLocaleLowerCase('pt-BR') === nome
+  );
+  // Só associa automaticamente quando o nome identifica um único cliente.
+  return encontrados.length === 1 ? String(encontrados[0].id) : '';
+}
+
+function normalizarDadosFinanceiros() {
+  dados.clientes = Array.isArray(dados.clientes) ? dados.clientes : [];
+  dados.produtos = Array.isArray(dados.produtos) ? dados.produtos : [];
+  dados.vendas = Array.isArray(dados.vendas) ? dados.vendas : [];
+  dados.pagamentos = Array.isArray(dados.pagamentos) ? dados.pagamentos : [];
+
+  dados.vendas = dados.vendas.map(v => ({
+    ...v,
+    clienteId: obterClienteIdRelacionado(v)
+  }));
+  dados.pagamentos = dados.pagamentos.map(p => ({
+    ...p,
+    clienteId: obterClienteIdRelacionado(p)
+  }));
+}
+
+function vendaPendente(v) {
+  const status = String(v.status || '').trim().toLocaleLowerCase('pt-BR');
+  const pagamento = String(v.pagamento || v.formaPagamento || '')
+    .trim().toLocaleLowerCase('pt-BR');
+  return status === 'pendente' || status === 'em aberto' ||
+    pagamento === 'fiado' || pagamento === 'a prazo';
+}
+
+function calcularAlocacoes(clienteId) {
+  const vendasPendentes = dados.vendas
+    .filter(v => obterClienteIdRelacionado(v) === String(clienteId) && vendaPendente(v))
+    .slice()
+    .sort((a, b) =>
+      (a.data || '').localeCompare(b.data || '') ||
+      (a.id || '').localeCompare(b.id || '')
+    );
+
+  const saldos = new Map();
+
+  vendasPendentes.forEach(v => {
+    saldos.set(v.id, centavos(v.valor));
+  });
+
+  const pagamentos = dados.pagamentos
+    .filter(p => obterClienteIdRelacionado(p) === String(clienteId))
+    .slice()
+    .sort((a, b) =>
+      (a.data || '').localeCompare(b.data || '') ||
+      (a.id || '').localeCompare(b.id || '')
+    );
+
+  const alocacoes = [];
+
+  pagamentos.forEach(p => {
+    let restante = centavos(p.valor);
+    const valorPagamento = centavos(p.valor);
+
+    const taxaTotal = centavos(
+      p.taxaValor !== undefined
+        ? p.taxaValor
+        : numero(p.valor) * numero(p.taxaPercentual) / 100
+    );
+
+    for (const venda of vendasPendentes) {
+      if (restante <= 0) break;
+
+      const saldoAtual = saldos.get(venda.id) || 0;
+
+      if (saldoAtual <= 0) continue;
+
+      const aplicado = Math.min(restante, saldoAtual);
+
+      const taxaParte = valorPagamento > 0
+        ? Math.round(taxaTotal * aplicado / valorPagamento)
+        : 0;
+
+      alocacoes.push({
+        pagamentoId: p.id,
+        vendaId: venda.id,
+        loja: venda.loja,
+        valor: aplicado / 100,
+        taxa: taxaParte / 100,
+        liquido: (aplicado - taxaParte) / 100
+      });
+
+      saldos.set(venda.id, saldoAtual - aplicado);
+      restante -= aplicado;
+    }
+  });
+
+  return {
+    saldos,
+    alocacoes,
+    vendasPendentes,
+    pagamentos
+  };
+}
+
+function obterResumoCliente(clienteId) {
+  const calculo = calcularAlocacoes(clienteId);
+
+  const totalDivida = calculo.vendasPendentes.reduce(
+    (s, v) => s + numero(v.valor),
+    0
+  );
+
+  const totalPago = calculo.alocacoes.reduce(
+    (s, a) => s + a.valor,
+    0
+  );
+
+  return {
+    totalDivida,
+    totalPago,
+    saldoDevedor: Math.max(0, totalDivida - totalPago),
+    ...calculo
+  };
+}
+
+function abrirDetalheCliente(id) {
+  const cliente = dados.clientes.find(c => c.id === id);
+  if (!cliente) return;
+
+  clienteDetalhadoId = id;
+
+  $('detalheCliente').classList.remove('oculto');
+
+  $('tituloDetalheCliente').textContent =
+    'Financeiro de ' + cliente.nome;
+
+  limparPagamento();
+  atualizarDetalheCliente();
+
+  $('detalheCliente').scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  });
+}
+
+function fecharDetalheCliente() {
+  clienteDetalhadoId = null;
+
+  $('detalheCliente').classList.add('oculto');
+
+  limparPagamento();
+}
+
+function atualizarDetalheCliente() {
+  const cliente = dados.clientes.find(c => c.id === clienteDetalhadoId);
+
+  if (!cliente) {
+    fecharDetalheCliente();
+    return;
+  }
+
+  const resumo = obterResumoCliente(cliente.id);
+
+  $('tituloDetalheCliente').textContent =
+    'Financeiro de ' + cliente.nome;
+
+  $('clienteTotalDivida').textContent = dinheiro(resumo.totalDivida);
+  $('clienteTotalPago').textContent = dinheiro(resumo.totalPago);
+  $('clienteSaldoDevedor').textContent = dinheiro(resumo.saldoDevedor);
+
+  let painelCompras = $('painelComprasCliente');
+
+  if (!painelCompras) {
+    painelCompras = document.createElement('div');
+    painelCompras.id = 'painelComprasCliente';
+
+    painelCompras.style.cssText =
+      'margin:16px 0;padding:14px;border:1px solid #ddd;border-radius:10px;';
+
+    $('formPagamento').parentNode.insertBefore(
+      painelCompras,
+      $('formPagamento')
+    );
+  }
+
+  const vendas = resumo.vendasPendentes;
+
+  if (!vendas.length) {
+    painelCompras.innerHTML = `
+      <h3>Compras em aberto</h3>
+      <p class="vazio">Este cliente não possui compras pendentes.</p>`;
+  } else {
+    const linhas = vendas.map(v => {
+      const original = numero(v.valor);
+      const saldo = (resumo.saldos.get(v.id) || 0) / 100;
+      const pago = Math.max(0, original - saldo);
+
+      return `
+        <tr>
+          <td>${escapar(formatarData(v.data))}</td>
+          <td>${escapar(nomeLoja(v.loja))}</td>
+          <td>${escapar(v.descricao || 'Venda sem descrição')}</td>
+          <td>${dinheiro(original)}</td>
+          <td>${dinheiro(pago)}</td>
+          <td><strong>${dinheiro(saldo)}</strong></td>
+        </tr>`;
+    }).join('');
+
+    painelCompras.innerHTML = `
+      <h3>Compras que originaram a dívida</h3>
+      <div class="listas">
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Loja</th>
+              <th>Produto / descrição</th>
+              <th>Valor original</th>
+              <th>Já pago</th>
+              <th>Falta pagar</th>
+            </tr>
+          </thead>
+          <tbody>${linhas}</tbody>
+        </table>
+      </div>`;
+  }
+
+  const lista = $('listaPagamentos');
+  lista.innerHTML = '';
+
+  const pagamentos = dados.pagamentos
+    .filter(p => obterClienteIdRelacionado(p) === String(cliente.id))
+    .slice()
+    .sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+
+  if (!pagamentos.length) {
+    lista.innerHTML =
+      '<tr><td colspan="6" class="vazio">Nenhum pagamento registrado.</td></tr>';
+  } else {
+    pagamentos.forEach(p => {
+      const taxa = numero(
+        p.taxaValor !== undefined
+          ? p.taxaValor
+          : numero(p.valor) * numero(p.taxaPercentual) / 100
+      );
+
+      const liquido = numero(p.valor) - taxa;
+
+      const tr = document.createElement('tr');
+
+      tr.innerHTML = `
+        <td>${escapar(formatarData(p.data))}</td>
+        <td>${dinheiro(p.valor)}</td>
+        <td>${escapar(p.metodo || '-')}</td>
+        <td>${dinheiro(taxa)}</td>
+        <td>${dinheiro(liquido)}</td>
+        <td>
+          <div class="acoes">
+            <button type="button" onclick="editarPagamento('${escapar(p.id)}')">Editar</button>
+            <button type="button" class="perigo"
+              onclick="excluirPagamento('${escapar(p.id)}')">Excluir</button>
+          </div>
+        </td>`;
+
+      lista.appendChild(tr);
+    });
+  }
+}
+
+function limparPagamento() {
+  if (!$('formPagamento')) return;
+
+  $('formPagamento').reset();
+
+  $('pagamentoId').value = '';
+  $('pagamentoData').value = dataHoje();
+  $('pagamentoTaxa').value = 0;
+
+  $('botaoPagamento').textContent = 'Registrar pagamento';
+
+  atualizarCamposTaxaPagamento();
+}
+
+function atualizarCamposTaxaPagamento() {
+  const metodo = $('pagamentoMetodo').value;
+
+  const usaCartao = [
+    'Débito',
+    'Crédito à vista',
+    'Crédito parcelado'
+  ].includes(metodo);
+
+  $('camposTaxaPagamento').classList.toggle('oculto', !usaCartao);
+
+  if (!usaCartao) $('pagamentoTaxa').value = 0;
+
+  atualizarCalculoPagamento();
+}
+
+function atualizarCalculoPagamento() {
+  const valor = numero($('pagamentoValor').value);
+  const taxa = numero($('pagamentoTaxa').value);
+
+  const taxaValor = valor * taxa / 100;
+
+  $('pagamentoTaxaValor').textContent = dinheiro(taxaValor);
+  $('pagamentoLiquido').textContent = dinheiro(valor - taxaValor);
+}
+
+$('pagamentoMetodo').addEventListener('change', atualizarCamposTaxaPagamento);
+$('pagamentoValor').addEventListener('input', atualizarCalculoPagamento);
+$('pagamentoTaxa').addEventListener('input', atualizarCalculoPagamento);
+
+$('formPagamento').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  const clienteId = clienteDetalhadoId;
+
+  if (!clienteId) {
+    alert('Selecione um cliente primeiro.');
+    return;
+  }
+
+  const id = $('pagamentoId').value;
+  const anterior = dados.pagamentos.find(p => p.id === id);
+
+  const valor = numero($('pagamentoValor').value);
+  const metodo = $('pagamentoMetodo').value;
+  const taxaPercentual = numero($('pagamentoTaxa').value);
+
+  if (valor <= 0) {
+    alert('Informe um pagamento maior que zero.');
+    return;
+  }
+
+  if (taxaPercentual < 0 || taxaPercentual > 100) {
+    alert('Confira a taxa da maquininha.');
+    return;
+  }
+
+  const resumo = obterResumoCliente(clienteId);
+
+  const limiteDisponivel =
+    resumo.saldoDevedor + (anterior ? numero(anterior.valor) : 0);
+
+  if (valor > limiteDisponivel + 0.001) {
+    alert(
+      'O pagamento não pode ser maior que a dívida disponível. ' +
+      'Saldo disponível: ' + dinheiro(limiteDisponivel)
+    );
+
+    return;
+  }
+
+  const usaCartao = [
+    'Débito',
+    'Crédito à vista',
+    'Crédito parcelado'
+  ].includes(metodo);
+
+  const taxaReal = usaCartao ? taxaPercentual : 0;
+  const taxaValor = valor * taxaReal / 100;
+
+  const pagamento = {
+    ...(anterior || {}),
+    id: id || gerarId(),
+    clienteId,
+    data: $('pagamentoData').value,
+    valor,
+    metodo,
+    taxaPercentual: taxaReal,
+    taxaValor,
+    liquido: valor - taxaValor,
+    observacao: $('pagamentoObservacao').value.trim()
+  };
+
+  if (!pagamento.data) {
+    alert('Informe a data do pagamento.');
+    return;
+  }
+
+  if (id) {
+    const indice = dados.pagamentos.findIndex(p => p.id === id);
+    if (indice >= 0) dados.pagamentos[indice] = pagamento;
+  } else {
+    dados.pagamentos.push(pagamento);
+  }
+
+  await salvarDados();
+
+  limparPagamento();
+  atualizarTudo();
+
+  alert('Pagamento registrado com sucesso!');
+});
+
+function editarPagamento(id) {
+  const p = dados.pagamentos.find(item => item.id === id);
+
+  if (!p || obterClienteIdRelacionado(p) !== String(clienteDetalhadoId)) return;
+
+  $('pagamentoId').value = p.id;
+  $('pagamentoData').value = p.data || '';
+  $('pagamentoValor').value = p.valor;
+  $('pagamentoMetodo').value = p.metodo || 'Dinheiro';
+  $('pagamentoTaxa').value = p.taxaPercentual || 0;
+  $('pagamentoObservacao').value = p.observacao || '';
+
+  $('botaoPagamento').textContent = 'Salvar alterações';
+
+  atualizarCamposTaxaPagamento();
+
+  $('formPagamento').scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  });
+}
+
+async function excluirPagamento(id) {
+  const pagamento = dados.pagamentos.find(p => p.id === id);
+
+  if (!pagamento || obterClienteIdRelacionado(pagamento) !== String(clienteDetalhadoId)) return;
+
+  if (!confirm(
+    'Deseja excluir este pagamento? A dívida será recalculada automaticamente.'
+  )) return;
+
+  dados.pagamentos = dados.pagamentos.filter(p => p.id !== id);
+
+  await salvarDados();
+
+  limparPagamento();
+  atualizarTudo();
+}
+
+/* =========================================
+   PRODUTOS
+========================================= */
+
+function limparProduto() {
+  $('formProduto').reset();
+  $('produtoId').value = '';
+  $('botaoProduto').textContent = 'Cadastrar produto';
+  atualizarMargens();
+}
+
+function atualizarMargens() {
+  const custoProduto = $('produtoCusto')
+    ? numero($('produtoCusto').value)
+    : 0;
+
+  const vendaProduto = $('produtoVenda')
+    ? numero($('produtoVenda').value)
+    : 0;
+
+  if ($('produtoLucro')) {
+    $('produtoLucro').textContent =
+      dinheiro(vendaProduto - custoProduto);
+  }
+
+  if ($('produtoMargem')) {
+    $('produtoMargem').textContent =
+      percentual(custoProduto, vendaProduto)
+        .toFixed(2)
+        .replace('.', ',') + '%';
+  }
+
+  const custoVenda = numero($('vendaCusto').value);
+  const valorVenda = numero($('vendaValor').value);
+  const taxa = numero($('vendaTaxa').value);
+
+  const bruto = valorVenda - custoVenda;
+  const taxaValor = valorVenda * taxa / 100;
+  const liquido = valorVenda - taxaValor;
+  const lucroReal = liquido - custoVenda;
+
+  $('vendaLucroBruto').textContent = dinheiro(bruto);
+
+  $('vendaMargem').textContent =
+    percentual(custoVenda, valorVenda).toFixed(2).replace('.', ',') + '%';
+
+  $('vendaTaxaValor').textContent = dinheiro(taxaValor);
+  $('vendaLiquido').textContent = dinheiro(liquido);
+  $('vendaLucroReal').textContent = dinheiro(lucroReal);
+}
+
+$('produtoCusto').addEventListener('input', atualizarMargens);
+$('produtoVenda').addEventListener('input', atualizarMargens);
+$('vendaCusto').addEventListener('input', atualizarMargens);
+$('vendaValor').addEventListener('input', atualizarMargens);
+$('vendaTaxa').addEventListener('input', atualizarMargens);
+
+function atualizarProdutos() {
+  const lista = $('listaProdutos');
+
+  lista.innerHTML = '';
+
+  if (!dados.produtos.length) {
+    lista.innerHTML =
+      '<tr><td colspan="5" class="vazio">Nenhum produto cadastrado.</td></tr>';
+
+    atualizarSeletores();
+    return;
+  }
+
+  dados.produtos.forEach(p => {
+    const tr = document.createElement('tr');
+
+    tr.innerHTML = `
+      <td>${escapar(nomeLoja(p.loja))}</td>
+      <td>${escapar(p.nome)}</td>
+      <td>${dinheiro(p.custo)}</td>
+      <td>${dinheiro(p.venda)}</td>
+      <td>
+        <div class="acoes">
+          <button type="button" onclick="editarProduto('${escapar(p.id)}')">Editar</button>
+          <button type="button" class="perigo"
+            onclick="excluirProduto('${escapar(p.id)}')">Excluir</button>
+        </div>
+      </td>`;
+
+    lista.appendChild(tr);
+  });
+
+  atualizarSeletores();
+}
+
+$('formProduto').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  const id = $('produtoId').value;
+  const anterior = dados.produtos.find(p => p.id === id);
+
+  const produto = {
+    ...(anterior || {}),
+    id: id || gerarId(),
+    loja: $('produtoLoja').value,
+    nome: $('produtoNome').value.trim(),
+    custo: numero($('produtoCusto').value),
+    venda: numero($('produtoVenda').value)
+  };
+
+  if (!produto.nome) {
+    alert('Informe o nome do produto.');
+    return;
+  }
+
+  if (produto.custo < 0 || produto.venda < 0) {
+    alert('Os valores não podem ser negativos.');
+    return;
+  }
+
+  if (id) {
+    const indice = dados.produtos.findIndex(p => p.id === id);
+    if (indice >= 0) dados.produtos[indice] = produto;
+  } else {
+    dados.produtos.push(produto);
+  }
+
+  await salvarDados();
+
+  limparProduto();
+  atualizarTudo();
+
+  alert('Produto salvo com sucesso!');
+});
+
+function editarProduto(id) {
+  const p = dados.produtos.find(item => item.id === id);
+  if (!p) return;
+
+  $('produtoId').value = p.id;
+  $('produtoLoja').value = p.loja;
+  $('produtoNome').value = p.nome || '';
+  $('produtoCusto').value = numero(p.custo);
+  $('produtoVenda').value = numero(p.venda);
+
+  $('botaoProduto').textContent = 'Salvar alterações';
+
+  atualizarMargens();
+
+  abrirSecao('produtos', document.querySelectorAll('nav button')[2]);
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function excluirProduto(id) {
+  if (!confirm('Deseja excluir este produto? As vendas serão mantidas.')) return;
+
+  dados.produtos = dados.produtos.filter(p => p.id !== id);
+
+  await salvarDados();
+  atualizarTudo();
+}
+
+/* =========================================
+   VENDAS
+========================================= */
+
+function alternarCadastroRapido(id) {
+  const elemento = $(id);
+  if (elemento) elemento.classList.toggle('oculto');
+}
+
+async function salvarClienteRapido() {
+  const nome = $('novoClienteNome').value.trim();
+  const telefone = $('novoClienteTelefone').value.trim();
+  const observacao = $('novoClienteObservacao').value.trim();
+
+  if (!nome) {
+    alert('Informe o nome do cliente.');
+    $('novoClienteNome').focus();
+    return;
+  }
+
+  const cliente = {
+    id: gerarId(),
+    nome,
+    telefone,
+    observacao
+  };
+
+  try {
+    dados.clientes.push(cliente);
+
+    await salvarDados();
+
+    atualizarTudo();
+
+    $('vendaCliente').value = cliente.id;
+
+    $('novoClienteNome').value = '';
+    $('novoClienteTelefone').value = '';
+    $('novoClienteObservacao').value = '';
+
+    $('cadastroRapidoCliente').classList.add('oculto');
+
+    alert('Cliente cadastrado e selecionado para esta venda!');
+
+  } catch (erro) {
+    console.error(erro);
+
+    dados.clientes = dados.clientes.filter(c => c.id !== cliente.id);
+
+    alert('Não foi possível salvar o cliente.');
+  }
+}
+
+function limparVenda() {
+  $('formVenda').reset();
+
+  $('vendaId').value = '';
+  $('vendaData').value = dataHoje();
+  $('vendaTaxa').value = 0;
+  $('vendaStatus').value = 'recebido';
+  $('vendaParcelas').value = '1';
+  $('vendaProduto').value = '';
+
+  $('botaoVenda').textContent = 'Registrar venda';
+
+  atualizarSeletores();
+  atualizarMargens();
+}
+
+function atualizarSeletores() {
+  const clienteAtual = $('vendaCliente').value;
+  const produtoAtual = $('vendaProduto').value;
+  const lojaVenda = $('vendaLoja').value;
+
+  $('vendaCliente').innerHTML =
+    '<option value="">Selecione o cliente da venda</option>';
+
+  dados.clientes.forEach(c => {
+    const option = document.createElement('option');
+
+    option.value = c.id;
+    option.textContent = c.nome;
+
+    $('vendaCliente').appendChild(option);
+  });
+
+  $('vendaCliente').value = clienteAtual;
+
+  if ($('vendaProduto')) {
+    $('vendaProduto').innerHTML =
+      '<option value="">Venda sem produto cadastrado</option>';
+
+    dados.produtos
+      .filter(p => p.loja === lojaVenda)
+      .forEach(p => {
+        const option = document.createElement('option');
+
+        option.value = p.id;
+        option.textContent = p.nome;
+
+        $('vendaProduto').appendChild(option);
+      });
+
+    $('vendaProduto').value = produtoAtual;
+  }
+}
+
+function preencherVendaComProduto() {
+  const id = $('vendaProduto').value;
+
+  if (!id) return;
+
+  const produto = dados.produtos.find(p => p.id === id);
+
+  if (!produto) return;
+
+  $('vendaLoja').value = produto.loja;
+  atualizarSeletores();
+
+  $('vendaProduto').value = produto.id;
+  $('vendaDescricao').value = produto.nome;
+  $('vendaCusto').value = numero(produto.custo);
+  $('vendaValor').value = numero(produto.venda);
+
+  atualizarMargens();
+}
+
+$('vendaProduto').addEventListener('change', preencherVendaComProduto);
+
+$('vendaLoja').addEventListener('change', () => {
+  $('vendaProduto').value = '';
+  atualizarSeletores();
+});
+
+$('vendaPagamento').addEventListener('change', () => {
+  if ($('vendaPagamento').value === 'Fiado') {
+    $('vendaStatus').value = 'pendente';
+  }
+});
+
+$('vendaStatus').addEventListener('change', () => {
+  if ($('vendaPagamento').value === 'Fiado') {
+    $('vendaStatus').value = 'pendente';
+  }
+});
+
+$('formVenda').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  const id = $('vendaId').value;
+  const custo = numero($('vendaCusto').value);
+  const valor = numero($('vendaValor').value);
+  const taxaPercentual = numero($('vendaTaxa').value);
+  const pagamentoMetodo = $('vendaPagamento').value;
+
+  if (valor <= 0) {
+    alert('Informe um valor de venda maior que zero.');
+    return;
+  }
+
+  if (custo < 0 || taxaPercentual < 0 || taxaPercentual > 100) {
+    alert('Confira os valores de custo e taxa.');
+    return;
+  }
+
+  const clienteSelecionadoId = String($('vendaCliente').value || '').trim();
+  if (!clienteSelecionadoId) {
+    alert('Selecione o cliente desta venda para manter o histórico e as dívidas vinculados corretamente.');
+    $('vendaCliente').focus();
+    return;
+  }
+
+  if (
+    valor < custo &&
+    !confirm('O preço de venda está abaixo do custo. Deseja continuar?')
+  ) return;
+
+  const taxaValor = valor * taxaPercentual / 100;
+
+  const produtoId = $('vendaProduto').value;
+
+  const venda = {
+    id: id || gerarId(),
+    loja: $('vendaLoja').value,
+    data: $('vendaData').value,
+    clienteId: clienteSelecionadoId,
+    produtoId: produtoId || '',
+    descricao: $('vendaDescricao').value.trim() || 'Venda sem descrição',
+    custo,
+    valor,
+    pagamento: pagamentoMetodo,
+    taxaPercentual,
+    taxaValor,
+    parcelas: Number($('vendaParcelas').value || 1),
+    status: pagamentoMetodo === 'Fiado'
+      ? 'pendente'
+      : $('vendaStatus').value,
+    observacao: $('vendaObservacao').value.trim()
+  };
+
+  if (!venda.data) {
+    alert('Informe a data da venda.');
+    return;
+  }
+
+  if (id) {
+    const indice = dados.vendas.findIndex(v => v.id === id);
+
+    if (indice >= 0) {
+      dados.vendas[indice] = {
+        ...dados.vendas[indice],
+        ...venda
+      };
+    }
+  } else {
+    dados.vendas.push(venda);
+  }
+
+  await salvarDados();
+
+  limparVenda();
+  atualizarTudo();
+
+  alert('Venda registrada com sucesso!');
+});
+
+function atualizarVendas() {
+  const lista = $('listaVendas');
+  const filtro = $('filtroHistorico').value;
+  const filtroMes = $('filtroMesHistorico')
+    ? $('filtroMesHistorico').value
+    : '';
+
+  lista.innerHTML = '';
+
+  const vendas = dados.vendas
+    .filter(v => filtro === 'todas' || v.loja === filtro)
+    .filter(v => !filtroMes || (v.data || '').slice(0, 7) === filtroMes)
+    .slice()
+    .sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+
+  if (!vendas.length) {
+    lista.innerHTML =
+      '<tr><td colspan="8" class="vazio">Nenhuma venda encontrada.</td></tr>';
+
+    return;
+  }
+
+  vendas.forEach(v => {
+    const taxa = vendaPendente(v) ? 0 : numero(v.taxaValor);
+    const lucro = numero(v.valor) - numero(v.custo) - taxa;
+
+    const tr = document.createElement('tr');
+
+    tr.innerHTML = `
+      <td>${escapar(formatarData(v.data))}</td>
+      <td>${escapar(nomeLoja(v.loja))}</td>
+      <td>${escapar(v.descricao)}</td>
+      <td>${dinheiro(v.valor)}</td>
+      <td>${dinheiro(numero(v.taxaValor))}</td>
+      <td>${dinheiro(lucro)}</td>
+      <td>${vendaPendente(v) ? 'A receber' : 'Recebido'}</td>
+      <td>
+        <div class="acoes">
+          <button type="button" onclick="editarVenda('${escapar(v.id)}')">Editar</button>
+          <button type="button" class="perigo"
+            onclick="excluirVenda('${escapar(v.id)}')">Excluir</button>
+        </div>
+      </td>`;
+
+    lista.appendChild(tr);
+  });
+}
+
+$('filtroHistorico').addEventListener('change', atualizarVendas);
+
+if ($('filtroMesHistorico')) {
+  $('filtroMesHistorico').addEventListener('change', atualizarVendas);
+}
+
+function editarVenda(id) {
+  const v = dados.vendas.find(item => item.id === id);
+  if (!v) return;
+
+  $('vendaId').value = v.id;
+  $('vendaLoja').value = v.loja;
+
+  atualizarSeletores();
+
+  $('vendaData').value = v.data || '';
+  $('vendaCliente').value = v.clienteId || '';
+  $('vendaProduto').value = v.produtoId || '';
+  $('vendaDescricao').value = v.descricao || '';
+  $('vendaCusto').value = v.custo;
+  $('vendaValor').value = v.valor;
+  $('vendaPagamento').value = v.pagamento || 'Dinheiro';
+  $('vendaTaxa').value = v.taxaPercentual || 0;
+  $('vendaParcelas').value = String(v.parcelas || 1);
+  $('vendaStatus').value = v.status || 'recebido';
+  $('vendaObservacao').value = v.observacao || '';
+
+  $('botaoVenda').textContent = 'Salvar alterações';
+
+  if (v.pagamento === 'Fiado') {
+    $('vendaStatus').value = 'pendente';
+  }
+
+  atualizarMargens();
+
+  abrirSecao('vendas', document.querySelectorAll('nav button')[3]);
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function excluirVenda(id) {
+  if (!confirm(
+    'Deseja excluir esta venda? Os pagamentos registrados serão mantidos.'
+  )) return;
+
+  dados.vendas = dados.vendas.filter(v => v.id !== id);
+
+  await salvarDados();
+  atualizarTudo();
+}
+
+/* =========================================
+   RANKING ANUAL DE CLIENTES
+========================================= */
+
+function prepararAnosRanking() {
+  if (!$('anoRanking')) return;
+
+  const seletor = $('anoRanking');
+  const anoAtual = new Date().getFullYear();
+
+  const anosExistentes = new Set([
+    anoAtual,
+    ...dados.vendas
+      .filter(v => v.data)
+      .map(v => Number(v.data.slice(0, 4)))
+  ]);
+
+  const selecionado = seletor.value || String(anoAtual);
+
+  seletor.innerHTML = '';
+
+  [...anosExistentes]
+    .filter(ano => Number.isFinite(ano))
+    .sort((a, b) => b - a)
+    .forEach(ano => {
+      const option = document.createElement('option');
+      option.value = String(ano);
+      option.textContent = String(ano);
+      seletor.appendChild(option);
+    });
+
+  seletor.value = anosExistentes.has(Number(selecionado))
+    ? selecionado
+    : String(anoAtual);
+}
+
+function atualizarRanking() {
+  if (!$('listaRanking')) return;
+
+  prepararAnosRanking();
+
+  const ano = $('anoRanking').value;
+  const loja = $('lojaRanking').value;
+
+  const totais = new Map();
+
+  dados.vendas
+    .filter(v => v.clienteId)
+    .filter(v => (v.data || '').startsWith(ano))
+    .filter(v => loja === 'todas' || v.loja === loja)
+    .forEach(v => {
+      const atual = totais.get(v.clienteId) || 0;
+      totais.set(v.clienteId, atual + numero(v.valor));
+    });
+
+  const ranking = [...totais.entries()]
+    .map(([clienteId, total]) => {
+      const cliente = dados.clientes.find(c => c.id === clienteId);
+
+      return {
+        clienteId,
+        nome: cliente ? cliente.nome : 'Cliente excluído',
+        total
+      };
+    })
+    .sort((a, b) => b.total - a.total);
+
+  const lista = $('listaRanking');
+  lista.innerHTML = '';
+
+  if (!ranking.length) {
+    lista.innerHTML =
+      '<tr><td colspan="3" class="vazio">Nenhuma compra encontrada neste período.</td></tr>';
+    return;
+  }
+
+  ranking.forEach((item, indice) => {
+    const tr = document.createElement('tr');
+
+    tr.innerHTML = `
+      <td>${indice + 1}º</td>
+      <td>${escapar(item.nome)}</td>
+      <td><strong>${dinheiro(item.total)}</strong></td>`;
+
+    lista.appendChild(tr);
+  });
+}
+
+$('anoRanking').addEventListener('change', atualizarRanking);
+$('lojaRanking').addEventListener('change', atualizarRanking);
+
+/* =========================================
+   PAINÉIS FINANCEIROS
+========================================= */
+
+function criarResumoLoja(loja) {
+  const vendas = dados.vendas.filter(v => v.loja === loja);
+
+  const faturamento = vendas.reduce((s, v) => s + numero(v.valor), 0);
+  const custos = vendas.reduce((s, v) => s + numero(v.custo), 0);
+
+  let taxas = 0;
+  let recebido = 0;
+  let aReceber = 0;
+
+  vendas.forEach(v => {
+    if (!vendaPendente(v)) {
+      const taxa = numero(v.taxaValor);
+
+      taxas += taxa;
+      recebido += numero(v.valor) - taxa;
+    } else {
+      aReceber += numero(v.valor);
+    }
+  });
+
+  const clientesComMovimento = new Set([
+    ...vendas.filter(v => v.clienteId).map(v => v.clienteId),
+    ...dados.pagamentos.map(p => p.clienteId)
+  ]);
+
+  clientesComMovimento.forEach(clienteId => {
+    const calculo = calcularAlocacoes(clienteId);
+
+    calculo.alocacoes.forEach(a => {
+      if (a.loja !== loja) return;
+
+      aReceber -= a.valor;
+      recebido += a.liquido;
+      taxas += a.taxa;
+    });
+  });
+
+  aReceber = Math.max(0, aReceber);
+
+  const lucro = faturamento - custos - taxas;
+
+  const clientes = new Set(
+    vendas.filter(v => v.clienteId).map(v => v.clienteId)
+  );
+
+  return {
+    faturamento,
+    custos,
+    taxas,
+    lucro,
+    recebido,
+    aReceber,
+    quantidadeVendas: vendas.length,
+    quantidadeClientes: clientes.size
+  };
+}
+
+function preencherPainel(prefixo, resumo) {
+  $(prefixo + 'Faturamento').textContent = dinheiro(resumo.faturamento);
+  $(prefixo + 'Custos').textContent = dinheiro(resumo.custos);
+  $(prefixo + 'Taxas').textContent = dinheiro(resumo.taxas);
+  $(prefixo + 'Lucro').textContent = dinheiro(resumo.lucro);
+  $(prefixo + 'Recebido').textContent = dinheiro(resumo.recebido);
+  $(prefixo + 'AReceber').textContent = dinheiro(resumo.aReceber);
+  $(prefixo + 'Vendas').textContent = resumo.quantidadeVendas;
+  $(prefixo + 'Clientes').textContent = resumo.quantidadeClientes;
+}
+
+function atualizarPainel() {
+  const roupas = criarResumoLoja('roupas');
+  const joias = criarResumoLoja('joias');
+
+  preencherPainel('roupas', roupas);
+  preencherPainel('joias', joias);
+
+  const total = {
+    faturamento: roupas.faturamento + joias.faturamento,
+    custos: roupas.custos + joias.custos,
+    taxas: roupas.taxas + joias.taxas,
+    lucro: roupas.lucro + joias.lucro,
+    recebido: roupas.recebido + joias.recebido,
+    aReceber: roupas.aReceber + joias.aReceber,
+    quantidadeVendas: roupas.quantidadeVendas + joias.quantidadeVendas,
+    quantidadeClientes: dados.clientes.length
+  };
+
+  $('totalFaturamento').textContent = dinheiro(total.faturamento);
+  $('totalCustos').textContent = dinheiro(total.custos);
+  $('totalTaxas').textContent = dinheiro(total.taxas);
+  $('totalLucro').textContent = dinheiro(total.lucro);
+  $('totalRecebido').textContent = dinheiro(total.recebido);
+  $('totalAReceber').textContent = dinheiro(total.aReceber);
+  $('quantidadeVendas').textContent = total.quantidadeVendas;
+  $('quantidadeClientes').textContent = total.quantidadeClientes;
+}
+
+/* =========================================
+   INICIALIZAÇÃO
+========================================= */
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && chaveCriptografia) {
+    salvarDados().catch(console.error);
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  if (chaveCriptografia) {
+    salvarDados().catch(console.error);
+  }
+});
+
+document.addEventListener('DOMContentLoaded', async () => {
+  iniciarSupabase();
+
+  // Mantém a criação de senha bloqueada até verificar se já há dados remotos.
+  $('botaoAcesso').disabled = true;
+  $('botaoAcesso').textContent = 'Verificando cadastro...';
+
+  try {
+    await prepararAcessoNuvem();
+    atualizarTelaAcesso();
+    $('botaoAcesso').disabled = false;
+  } catch (erro) {
+    console.error('Falha ao preparar acesso pela nuvem:', erro);
+    mostrarStatusNuvem('Não foi possível verificar a nuvem. Para evitar sobrescrever dados, atualize a página e tente novamente.');
+    mostr
