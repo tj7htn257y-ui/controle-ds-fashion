@@ -325,7 +325,7 @@ th{color:#492d59;background:#faf8fb}
 <input id="vendaData" type="date" required>
 
 <label for="vendaCliente">Cliente</label>
-<select id="vendaCliente"><option value="">Venda sem cliente cadastrado</option></select>
+<select id="vendaCliente" required><option value="">Selecione o cliente da venda</option></select>
 
 <button type="button" class="secundario" onclick="alternarCadastroRapido('cadastroRapidoCliente')">+ Cadastrar cliente nesta venda</button>
 
@@ -448,12 +448,12 @@ th{color:#492d59;background:#faf8fb}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=12"></script>
+<script src="./app.js?v=18"></script>
 
 <script>
 if ('serviceWorker' in navigator) {
  window.addEventListener('load', () => {
-  navigator.serviceWorker.register('./sw.js').catch(console.error);
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(console.error);
  });
 }
 </script>
