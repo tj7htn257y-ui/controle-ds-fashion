@@ -7,7 +7,7 @@ const CHAVE_DADOS = 'ds-fashion-data';
 const CHAVE_BACKUP = 'ds-fashion-backup';
 
 const SUPABASE_URL = 'https://prufsnmbdiiuvdtczuqj.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbWkgXViaoQ_1LxzmB1S';
+const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbKwgXViaoQ_1LxzmB1S';
 const TABELA_NUVEM = 'ds_fashion_cloud';
 
 const encoder = new TextEncoder();
