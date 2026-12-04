@@ -1,10 +1,9 @@
-
-const CACHE = 'ds-fashion-v11';
+const CACHE = 'ds-fashion-v12';
 
 const FILES = [
   './',
   './index.html',
-  './app.js?v=8',
+  './app.js?v=9',
   './manifest.json'
 ];
 
