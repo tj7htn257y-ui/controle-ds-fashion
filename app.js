@@ -7,7 +7,7 @@ const CHAVE_DADOS = 'ds-fashion-data';
 const CHAVE_BACKUP = 'ds-fashion-backup';
 
 const SUPABASE_URL = 'https://prufsnmbdiiuvdtczuqj.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbKwgXViaoQ_1LxzmB1S';
+const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbWkgXViaoQ_1LxzmB1S';
 const TABELA_NUVEM = 'ds_fashion_cloud';
 
 const encoder = new TextEncoder();
@@ -1204,13 +1204,18 @@ function atualizarClientes() {
   filtrados.forEach(c => {
     const tr = document.createElement('tr');
 
+    const resumoDivida = obterResumoCliente(c.id);
+
     tr.innerHTML = `
       <td>
         <strong>${escapar(c.nome)}</strong>
+        <div style="font-size:12px;margin-top:5px;color:${resumoDivida.saldoDevedor > 0 ? '#a83245' : '#26734d'}">
+          Saldo devedor: <strong>${dinheiro(resumoDivida.saldoDevedor)}</strong>
+        </div>
         <button type="button"
           style="margin-top:6px;padding:7px 10px;font-size:12px"
           onclick="abrirDetalheCliente('${escapar(c.id)}')">
-          Dívidas
+          Ver dívidas e pagamentos
         </button>
       </td>
       <td>${escapar(c.telefone || '-')}</td>
@@ -1301,8 +1306,31 @@ $('pesquisaCliente').addEventListener('input', atualizarClientes);
    DÍVIDAS E PAGAMENTOS
 ========================================= */
 
+function normalizarTexto(valor) {
+  return String(valor ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 function vendaPendente(v) {
-  return v.status === 'pendente' || v.pagamento === 'Fiado';
+  if (!v) return false;
+
+  const status = normalizarTexto(v.status);
+  const forma = normalizarTexto(v.pagamento || v.formaPagamento || v.metodoPagamento);
+
+  // Aceita os formatos atuais e variações/versões antigas dos registros.
+  const statusEmAberto = [
+    'pendente', 'a receber', 'aberto', 'em aberto', 'parcial',
+    'parcialmente pago', 'atrasado'
+  ].includes(status);
+
+  const vendaFiada = [
+    'fiado', 'a prazo', 'prazo', 'crediario', 'crediário'
+  ].includes(forma);
+
+  return statusEmAberto || vendaFiada;
 }
 
 function calcularAlocacoes(clienteId) {
