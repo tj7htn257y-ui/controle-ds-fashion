@@ -1,10 +1,11 @@
-const CACHE = 'ds-fashion-v16';
+const CACHE = 'ds-fashion-v18';
 
 const FILES = [
   './',
   './index.html',
-  './app.js?v=13',
-  './manifest.json'
+  './app.js?v=18',
+  './manifest.json',
+  './sw.js'
 ];
 
 self.addEventListener('install', event => {
