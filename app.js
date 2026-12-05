@@ -1404,6 +1404,8 @@ function atualizarClientes() {
       <td>
         <div class="acoes">
           <button type="button" onclick="editarCliente('${escapar(c.id)}')">Editar</button>
+          <button type="button" class="perigo"
+            onclick="excluirCliente('${escapar(c.id)}')">Excluir</button>
         </div>
       </td>`;
 
@@ -1459,11 +1461,63 @@ function editarCliente(id) {
 }
 
 async function excluirCliente(id) {
-  // Proteção de compatibilidade: nenhum cadastro de cliente é apagado.
   const cliente = dados.clientes.find(c => String(c.id) === String(id));
-  if (!cliente) return;
+  if (!cliente) {
+    alert('Cliente não encontrado. Atualize a lista e tente novamente.');
+    return;
+  }
 
-  alert('Os cadastros de clientes e seu histórico são permanentes. Para corrigir informações, use Editar. As dívidas serão baixadas pelos pagamentos, sem excluir o cliente.');
+  // Segurança: preserva vendas e pagamentos vinculados ao cliente.
+  const vendasVinculadas = dados.vendas.filter(v =>
+    obterClienteIdRelacionado(v) === String(cliente.id)
+  );
+  const pagamentosVinculados = dados.pagamentos.filter(p =>
+    obterClienteIdRelacionado(p) === String(cliente.id)
+  );
+
+  if (vendasVinculadas.length || pagamentosVinculados.length) {
+    alert(
+      'Este cliente não pode ser excluído porque possui histórico financeiro vinculado.\n\n' +
+      'Vendas: ' + vendasVinculadas.length + '\n' +
+      'Pagamentos: ' + pagamentosVinculados.length + '\n\n' +
+      'O histórico foi preservado. Não exclua manualmente esses registros.'
+    );
+    return;
+  }
+
+  const confirmar = confirm(
+    'Deseja realmente excluir o cliente "' + (cliente.nome || 'Sem nome') + '"?\n\n' +
+    'Esta ação não poderá ser desfeita. Somente o cadastro do cliente será removido.'
+  );
+  if (!confirmar) return;
+
+  const clientesAnteriores = dados.clientes;
+  dados.clientes = dados.clientes.filter(c =>
+    String(c.id) !== String(cliente.id)
+  );
+
+  try {
+    await salvarDados();
+
+    if (String(clienteDetalhadoId) === String(cliente.id)) {
+      fecharDetalheCliente();
+    }
+    if ($('clienteId').value === String(cliente.id)) {
+      limparCliente();
+    }
+
+    atualizarTudo();
+    alert('Cliente excluído com sucesso.');
+  } catch (erro) {
+    // Restaura o cadastro se o salvamento local/remoto falhar.
+    dados.clientes = clientesAnteriores;
+    atualizarTudo();
+    console.error('Falha ao excluir cliente:', erro);
+    alert(
+      'Não foi possível salvar a exclusão. O cadastro foi restaurado.\n\n' +
+      (erro && erro.message ? erro.message : 'Verifique a conexão e tente novamente.')
+    );
+  }
 }
 
 $('pesquisaCliente').addEventListener('input', atualizarClientes);
