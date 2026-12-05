@@ -247,6 +247,7 @@ function iniciarRealtimeNuvem(userId) {
 
 async function carregarVersaoAtualNuvem() {
   if (!supabaseClient || !chaveCriptografia) return;
+
   const confirmar = confirm(
     'O aparelho possui alterações locais que podem não estar na nuvem.\n\n' +
     'Antes de continuar, exporte um backup se precisar guardar essas alterações.\n\n' +
@@ -747,6 +748,7 @@ async function derivarChave(senha, salt) {
     ['encrypt', 'decrypt']
   );
 }
+
 async function criarMetadadosSenha(senha) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const chave = await derivarChave(senha, salt);
@@ -996,6 +998,7 @@ async function verificarSenha() {
 
     chaveCriptografia = null;
     senhaAplicativoAtual = '';
+
     mostrarMensagem('Senha incorreta ou dados indisponíveis.');
   }
 }
@@ -1245,6 +1248,7 @@ function criarPainelBackup() {
 
   atualizarStatusBackup();
 }
+
 function atualizarStatusBackup() {
   const status = $('statusBackup');
   if (!status) return;
@@ -1493,6 +1497,7 @@ function obterClienteIdRelacionado(registro) {
     // Em versões antigas, "cliente" também podia guardar diretamente o ID.
     typeof cliente === 'string' ? cliente : null
   ];
+
   // Primeiro tenta identificar um ID real, sem associar por aproximação.
   for (const id of idsPossiveis) {
     if (id === null || id === undefined || String(id).trim() === '') continue;
@@ -1549,13 +1554,64 @@ function normalizarDadosFinanceiros() {
 }
 
 function vendaPendente(v) {
-  const status = normalizarTextoFinanceiro(v.status);
-  const pagamento = normalizarTextoFinanceiro(v.pagamento || v.formaPagamento);
+  if (!v || typeof v !== 'object') return false;
 
-  return [
-    'pendente', 'em aberto', 'aberto', 'a receber',
-    'nao pago', 'nao recebida', 'nao recebido'
-  ].includes(status) || ['fiado', 'a prazo', 'prazo'].includes(pagamento);
+  // Compatibilidade com os nomes usados pelas versões antigas do app.
+  // A venda pode aparecer no histórico mesmo quando o campo financeiro
+  // foi gravado com outro nome.
+  const formasPagamento = [
+    v.pagamento,
+    v.formaPagamento,
+    v.forma_pagamento,
+    v.metodoPagamento,
+    v.metodo_pagamento,
+    v.payment_method,
+    v.tipoPagamento,
+    v.tipo_pagamento
+  ]
+    .filter(valor => valor !== null && valor !== undefined && valor !== '')
+    .map(normalizarTextoFinanceiro);
+
+  const situacoes = [
+    v.status,
+    v.statusPagamento,
+    v.status_pagamento,
+    v.situacao,
+    v.situacaoPagamento,
+    v.situacao_pagamento,
+    v.payment_status
+  ]
+    .filter(valor => valor !== null && valor !== undefined && valor !== '')
+    .map(normalizarTextoFinanceiro);
+
+  const formasQueIndicamDivida = [
+    'fiado',
+    'a prazo',
+    'prazo'
+  ];
+
+  const situacoesQueIndicamDivida = [
+    'pendente',
+    'em aberto',
+    'aberto',
+    'a receber',
+    'nao pago',
+    'nao paga',
+    'nao recebido',
+    'nao recebida',
+    'parcial',
+    'parcialmente pago',
+    'parcialmente paga',
+    'fiado',
+    'a prazo',
+    'prazo'
+  ];
+
+  return formasPagamento.some(valor =>
+    formasQueIndicamDivida.includes(valor)
+  ) || situacoes.some(valor =>
+    situacoesQueIndicamDivida.includes(valor)
+  );
 }
 
 function calcularAlocacoes(clienteId) {
@@ -1993,6 +2049,7 @@ async function excluirPagamento(id) {
   if (!confirm(
     'Deseja excluir este pagamento? A dívida será recalculada automaticamente.'
   )) return;
+
   dados.pagamentos = dados.pagamentos.filter(p => p.id !== id);
 
   await salvarDados();
@@ -2492,6 +2549,7 @@ async function excluirVenda(id) {
 
 function prepararAnosRanking() {
   if (!$('anoRanking')) return;
+
   const seletor = $('anoRanking');
   const anoAtual = new Date().getFullYear();
 
