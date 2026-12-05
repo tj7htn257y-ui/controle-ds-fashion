@@ -23,6 +23,77 @@ let sincronizacaoEmAndamento = false;
 let carregandoNuvem = false;
 let envioNuvemPendente = false;
 let saidaSincronizando = false;
+let revisaoNuvem = null;
+let alteracoesLocaisPendentes = false;
+let conflitoNuvem = false;
+let canalRealtimeNuvem = null;
+let usuarioNuvemId = null;
+
+function chaveRevisaoNuvem(userId) {
+  return 'ds-fashion-cloud-revision:' + String(userId || '');
+}
+
+function chavePendenciaNuvem(userId) {
+  return 'ds-fashion-cloud-pending:' + String(userId || '');
+}
+
+const CHAVE_PENDENCIA_LOCAL = 'ds-fashion-cloud-pending-local';
+
+function salvarPendenciaNuvem(userId, pendente) {
+  if (!userId) return;
+  const chave = chavePendenciaNuvem(userId);
+  if (pendente) {
+    localStorage.setItem(chave, '1');
+    localStorage.setItem(CHAVE_PENDENCIA_LOCAL, '1');
+  } else {
+    localStorage.removeItem(chave);
+    localStorage.removeItem(CHAVE_PENDENCIA_LOCAL);
+  }
+}
+
+function salvarRevisaoNuvem(userId, revisao) {
+  revisaoNuvem = revisao || null;
+  usuarioNuvemId = userId || usuarioNuvemId;
+
+  if (!usuarioNuvemId) return;
+
+  const chave = chaveRevisaoNuvem(usuarioNuvemId);
+  if (revisaoNuvem) localStorage.setItem(chave, revisaoNuvem);
+  else localStorage.removeItem(chave);
+}
+
+function carregarRevisaoNuvem(userId) {
+  usuarioNuvemId = userId || null;
+  revisaoNuvem = usuarioNuvemId
+    ? localStorage.getItem(chaveRevisaoNuvem(usuarioNuvemId))
+    : null;
+  alteracoesLocaisPendentes = !!(
+    localStorage.getItem(CHAVE_PENDENCIA_LOCAL) ||
+    (usuarioNuvemId && localStorage.getItem(chavePendenciaNuvem(usuarioNuvemId)))
+  );
+  return revisaoNuvem;
+}
+
+function marcarConflitoNuvem(mensagem) {
+  conflitoNuvem = true;
+  envioNuvemPendente = false;
+
+  if ($('botaoAtualizarNuvem')) {
+    $('botaoAtualizarNuvem').classList.remove('oculto');
+  }
+
+  mostrarStatusNuvem(mensagem ||
+    'Há uma versão mais recente na nuvem. Seus dados locais foram preservados. Carregue a versão atual antes de continuar a sincronização.');
+}
+
+function limparConflitoNuvem() {
+  conflitoNuvem = false;
+  alteracoesLocaisPendentes = false;
+
+  if ($('botaoAtualizarNuvem')) {
+    $('botaoAtualizarNuvem').classList.add('oculto');
+  }
+}
 
 let dados = {
   clientes: [],
@@ -133,6 +204,61 @@ function atualizarBotoesNuvem() {
   });
 }
 
+function iniciarRealtimeNuvem(userId) {
+  if (!supabaseClient || !userId) return;
+
+  if (canalRealtimeNuvem) {
+    supabaseClient.removeChannel(canalRealtimeNuvem);
+    canalRealtimeNuvem = null;
+  }
+
+  canalRealtimeNuvem = supabaseClient
+    .channel('ds-fashion-sync-' + userId)
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: TABELA_NUVEM,
+      filter: 'user_id=eq.' + userId
+    }, payload => {
+      const novaRevisao = payload && payload.new
+        ? payload.new.updated_at
+        : null;
+
+      if (!novaRevisao || novaRevisao === revisaoNuvem) return;
+
+      if (alteracoesLocaisPendentes || conflitoNuvem) {
+        marcarConflitoNuvem(
+          'A nuvem recebeu alterações de outro aparelho. Seus dados locais foram preservados. Confira o backup e carregue a versão atual da nuvem para continuar.'
+        );
+        return;
+      }
+
+      sincronizarComNuvem().catch(erro => {
+        console.error('Falha ao receber atualização da nuvem:', erro);
+        mostrarStatusNuvem('A atualização chegou, mas não pôde ser carregada: ' + erro.message);
+      });
+    })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') {
+        console.info('Sincronização em tempo real conectada.');
+      }
+    });
+}
+
+async function carregarVersaoAtualNuvem() {
+  if (!supabaseClient || !chaveCriptografia) return;
+
+  const confirmar = confirm(
+    'O aparelho possui alterações locais que podem não estar na nuvem.\n\n' +
+    'Antes de continuar, exporte um backup se precisar guardar essas alterações.\n\n' +
+    'Deseja carregar a versão atual da nuvem neste aparelho?'
+  );
+
+  if (!confirmar) return;
+
+  await sincronizarComNuvem(true);
+}
+
 function iniciarSupabase() {
   if (!window.supabase) {
     mostrarStatusNuvem('Biblioteca Supabase indisponível.');
@@ -153,11 +279,20 @@ function iniciarSupabase() {
   supabaseClient.auth.onAuthStateChange((evento) => {
     atualizarBotoesNuvem();
 
-    if (evento === 'SIGNED_IN' && chaveCriptografia) {
-      setTimeout(() => sincronizarComNuvem(), 0);
+    if (evento === 'SIGNED_IN') {
+      supabaseClient.auth.getSession().then(({ data }) => {
+        const userId = data && data.session ? data.session.user.id : null;
+        if (userId) iniciarRealtimeNuvem(userId);
+      });
+      if (chaveCriptografia) setTimeout(() => sincronizarComNuvem(), 0);
     }
 
     if (evento === 'SIGNED_OUT') {
+      if (canalRealtimeNuvem) supabaseClient.removeChannel(canalRealtimeNuvem);
+      canalRealtimeNuvem = null;
+      usuarioNuvemId = null;
+      revisaoNuvem = null;
+      limparConflitoNuvem();
       mostrarStatusNuvem('Conta da nuvem desconectada.');
     }
   });
@@ -171,6 +306,8 @@ function iniciarSupabase() {
     }
 
     if (data.session) {
+      carregarRevisaoNuvem(data.session.user.id);
+      iniciarRealtimeNuvem(data.session.user.id);
       mostrarStatusNuvem('Conta conectada. Verificando sincronização...');
 
       if (chaveCriptografia) sincronizarComNuvem();
@@ -366,29 +503,25 @@ async function enviarDadosNuvem() {
   }
 
   if (!chaveCriptografia || !metadadosSenha) {
-    throw new Error(
-      'O aplicativo não está desbloqueado ou a criptografia não está pronta.'
-    );
+    throw new Error('O aplicativo não está desbloqueado ou a criptografia não está pronta.');
   }
 
-  const { data: sessaoData, error: erroSessao } =
-    await supabaseClient.auth.getSession();
+  if (conflitoNuvem) {
+    throw new Error('Sincronização pausada para proteger os dados. Carregue a versão atual da nuvem antes de enviar.');
+  }
 
+  const { data: sessaoData, error: erroSessao } = await supabaseClient.auth.getSession();
   if (erroSessao) throw erroSessao;
 
   const sessao = sessaoData.session;
+  if (!sessao) throw new Error('Entre na conta da nuvem antes de sincronizar.');
 
-  if (!sessao) {
-    throw new Error('Entre na conta da nuvem antes de sincronizar.');
+  if (usuarioNuvemId && usuarioNuvemId !== sessao.user.id) {
+    throw new Error('A conta da nuvem mudou. Entre novamente para vincular a revisão correta.');
   }
 
   const registro = localStorage.getItem(CHAVE_DADOS);
-
-  if (!registro) {
-    throw new Error(
-      'Não há dados criptografados salvos neste aparelho para enviar.'
-    );
-  }
+  if (!registro) throw new Error('Não há dados criptografados salvos neste aparelho para enviar.');
 
   const payload = {
     user_id: sessao.user.id,
@@ -397,23 +530,66 @@ async function enviarDadosNuvem() {
     updated_at: new Date().toISOString()
   };
 
-  const { error } = await supabaseClient
-    .from(TABELA_NUVEM)
-    .upsert(payload, { onConflict: 'user_id' });
+  // Primeira gravação: INSERT, nunca UPSERT. Se outro aparelho criar a linha
+  // ao mesmo tempo, a restrição única impede a substituição silenciosa.
+  if (!revisaoNuvem) {
+    const { data: existente, error: erroConsulta } = await supabaseClient
+      .from(TABELA_NUVEM)
+      .select('updated_at')
+      .eq('user_id', sessao.user.id)
+      .maybeSingle();
 
-  if (error) throw error;
+    if (erroConsulta) throw erroConsulta;
 
+    if (existente) {
+      marcarConflitoNuvem('Já existe uma versão na nuvem que este aparelho ainda não carregou. Nenhum dado foi enviado.');
+      throw new Error('Versão remota encontrada. Carregue a versão atual da nuvem antes de enviar.');
+    }
+
+    const { data, error } = await supabaseClient
+      .from(TABELA_NUVEM)
+      .insert(payload)
+      .select('updated_at')
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        marcarConflitoNuvem('Outro aparelho criou a primeira versão na nuvem. Nenhum dado local foi apagado.');
+      }
+      throw error;
+    }
+
+    salvarRevisaoNuvem(sessao.user.id, data.updated_at);
+  } else {
+    // Compare-and-swap: só atualiza se a revisão remota ainda for a que
+    // este aparelho carregou. Evita sobrescrever uma alteração concorrente.
+    const revisaoEsperada = revisaoNuvem;
+    const { data, error } = await supabaseClient
+      .from(TABELA_NUVEM)
+      .update(payload)
+      .eq('user_id', sessao.user.id)
+      .eq('updated_at', revisaoEsperada)
+      .select('updated_at')
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      marcarConflitoNuvem('A nuvem foi modificada por outro aparelho. Seus dados locais foram preservados e o envio foi interrompido para evitar perda.');
+      throw new Error('Conflito de versão: carregue a versão atual da nuvem antes de continuar.');
+    }
+
+    salvarRevisaoNuvem(sessao.user.id, data.updated_at);
+  }
+
+  alteracoesLocaisPendentes = false;
+  salvarPendenciaNuvem(sessao.user.id, false);
   envioNuvemPendente = false;
-
-  mostrarStatusNuvem(
-    'Sincronização concluída em ' +
-    new Date().toLocaleString('pt-BR')
-  );
-
+  mostrarStatusNuvem('Sincronização concluída em ' + new Date().toLocaleString('pt-BR'));
   return true;
 }
 
-async function sincronizarComNuvem() {
+async function sincronizarComNuvem(forcarRemoto = false) {
   if (
     !supabaseClient ||
     !chaveCriptografia ||
@@ -427,11 +603,17 @@ async function sincronizarComNuvem() {
   try {
     mostrarStatusNuvem('Sincronizando dados...');
 
-    const { data: registro } = await obterRegistroNuvem();
+    const { data: registro, sessao } = await obterRegistroNuvem();
+
+    if (!sessao || !sessao.user) throw new Error('Sessão da nuvem indisponível.');
+    carregarRevisaoNuvem(sessao.user.id);
 
     if (!registro) {
+      // Só cria a primeira linha se realmente não existir uma cópia remota.
       await enviarDadosNuvem();
+      limparConflitoNuvem();
       mostrarStatusNuvem('Primeiro envio concluído. Dados protegidos na nuvem.');
+      iniciarRealtimeNuvem(sessao.user.id);
       return;
     }
 
@@ -481,27 +663,23 @@ async function sincronizarComNuvem() {
     };
 
     const localExiste = !!localStorage.getItem(CHAVE_DADOS);
+    const localJaVinculado = !!revisaoNuvem;
 
-    if (localExiste) {
+    if (localExiste && localJaVinculado && alteracoesLocaisPendentes && !forcarRemoto) {
+      marcarConflitoNuvem('Este aparelho tem alterações locais ainda não confirmadas na nuvem. Exporte um backup e escolha carregar a versão atual somente se quiser descartar essas alterações locais.');
+      return;
+    }
+
+    if (localExiste && !localJaVinculado && !forcarRemoto) {
       const carregarRemoto = confirm(
-        'Encontramos dados sincronizados na nuvem.\\n\\n' +
-        'OK: carregar os dados da nuvem neste aparelho.\\n' +
-        'Cancelar: manter os dados que já estão neste aparelho.'
+        'Encontramos uma cópia criptografada na nuvem e dados locais neste aparelho.\n\n' +
+        'OK: carregar a versão da nuvem neste aparelho.\n' +
+        'Cancelar: manter os dados locais sem enviar nada para a nuvem.\n\n' +
+        'A cópia local não será enviada automaticamente para evitar substituir dados mais recentes.'
       );
 
       if (!carregarRemoto) {
-        const enviarLocal = confirm(
-          'Os dados locais foram preservados.\\n\\n' +
-          'Deseja enviar os dados deste aparelho para a nuvem?\\n' +
-          'Isso substituirá a cópia remota desta conta.'
-        );
-
-        if (enviarLocal) {
-          await enviarDadosNuvem();
-          mostrarStatusNuvem('Dados locais enviados para a nuvem com sucesso.');
-        } else {
-          mostrarStatusNuvem('Dados locais mantidos. A nuvem não foi alterada.');
-        }
+        marcarConflitoNuvem('Dados locais preservados. A sincronização ficou pausada porque a versão local ainda não foi comparada com a nuvem.');
         return;
       }
     }
@@ -514,8 +692,12 @@ async function sincronizarComNuvem() {
     localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
 
     await salvarLocalSemNuvem();
+    salvarRevisaoNuvem(sessao.user.id, registro.updated_at);
+    salvarPendenciaNuvem(sessao.user.id, false);
+    limparConflitoNuvem();
     carregandoNuvem = false;
     atualizarTudo();
+    iniciarRealtimeNuvem(sessao.user.id);
     mostrarStatusNuvem('Dados da nuvem carregados com sucesso.');
 
   } catch (erro) {
@@ -527,7 +709,7 @@ async function sincronizarComNuvem() {
     carregandoNuvem = false;
     sincronizacaoEmAndamento = false;
 
-    if (envioNuvemPendente && chaveCriptografia && supabaseClient && !saidaSincronizando) {
+    if (envioNuvemPendente && !conflitoNuvem && chaveCriptografia && supabaseClient && !saidaSincronizando) {
       try {
         const { data, error } = await supabaseClient.auth.getSession();
         if (error) throw error;
@@ -634,7 +816,16 @@ async function salvarDados() {
     .then(async () => {
       await salvarLocalSemNuvem();
 
+      if (!carregandoNuvem) {
+        alteracoesLocaisPendentes = true;
+        localStorage.setItem(CHAVE_PENDENCIA_LOCAL, '1');
+        if (usuarioNuvemId) salvarPendenciaNuvem(usuarioNuvemId, true);
+      }
       if (carregandoNuvem || !supabaseClient) return;
+      if (conflitoNuvem) {
+        mostrarStatusNuvem('Dados salvos neste aparelho. Envio pausado para proteger a versão mais recente da nuvem.');
+        return;
+      }
 
       const { data, error } = await supabaseClient.auth.getSession();
 
@@ -1213,8 +1404,6 @@ function atualizarClientes() {
       <td>
         <div class="acoes">
           <button type="button" onclick="editarCliente('${escapar(c.id)}')">Editar</button>
-          <button type="button" class="perigo"
-            onclick="excluirCliente('${escapar(c.id)}')">Excluir</button>
         </div>
       </td>`;
 
@@ -1270,25 +1459,11 @@ function editarCliente(id) {
 }
 
 async function excluirCliente(id) {
-  const possuiVendas = dados.vendas.some(v => obterClienteIdRelacionado(v) === String(id));
-  const possuiPagamentos = dados.pagamentos.some(p => obterClienteIdRelacionado(p) === String(id));
+  // Proteção de compatibilidade: nenhum cadastro de cliente é apagado.
+  const cliente = dados.clientes.find(c => String(c.id) === String(id));
+  if (!cliente) return;
 
-  let aviso = 'Deseja realmente excluir este cliente?';
-
-  if (possuiVendas || possuiPagamentos) {
-    aviso =
-      'Este cliente possui histórico de vendas ou pagamentos. ' +
-      'O cadastro será excluído, mas as movimentações serão mantidas. Deseja continuar?';
-  }
-
-  if (!confirm(aviso)) return;
-
-  dados.clientes = dados.clientes.filter(c => c.id !== id);
-
-  if (clienteDetalhadoId === id) fecharDetalheCliente();
-
-  await salvarDados();
-  atualizarTudo();
+  alert('Os cadastros de clientes e seu histórico são permanentes. Para corrigir informações, use Editar. As dívidas serão baixadas pelos pagamentos, sem excluir o cliente.');
 }
 
 $('pesquisaCliente').addEventListener('input', atualizarClientes);
@@ -1544,6 +1719,41 @@ function atualizarDetalheCliente() {
   }
 
   const vendas = resumo.vendasCliente;
+  const dividasAbertas = vendas
+    .filter(v => vendaPendente(v))
+    .map(v => ({
+      venda: v,
+      saldo: (resumo.saldos.get(String(v.id)) || 0) / 100
+    }))
+    .filter(item => item.saldo > 0.001);
+
+  const painelDividasAnterior = $('painelDividasAbertasCliente');
+  if (painelDividasAnterior) painelDividasAnterior.remove();
+
+  const painelDividas = document.createElement('div');
+  painelDividas.id = 'painelDividasAbertasCliente';
+  painelDividas.style.cssText = 'margin:14px 0;padding:12px;border:1px solid #e7dfea;border-radius:10px;background:#fffaf2;';
+
+  if (!dividasAbertas.length) {
+    painelDividas.innerHTML = '<h3>Dívidas em aberto</h3><p class="vazio">Nenhuma dívida pendente. As dívidas quitadas não aparecem nesta lista; o histórico permanece abaixo.</p>';
+  } else {
+    const linhasAbertas = dividasAbertas.map(item => `
+      <tr>
+        <td>${escapar(formatarData(item.venda.data))}</td>
+        <td>${escapar(nomeLoja(item.venda.loja))}</td>
+        <td>${escapar(item.venda.descricao || 'Venda sem descrição')}</td>
+        <td><strong>${dinheiro(item.saldo)}</strong></td>
+      </tr>`).join('');
+
+    painelDividas.innerHTML = `
+      <h3>Dívidas em aberto</h3>
+      <div class="listas"><table>
+        <thead><tr><th>Data</th><th>Loja</th><th>Compra</th><th>Saldo pendente</th></tr></thead>
+        <tbody>${linhasAbertas}</tbody>
+      </table></div>`;
+  }
+
+  painelCompras.parentNode.insertBefore(painelDividas, painelCompras);
 
   if (!vendas.length) {
     painelCompras.innerHTML = `
@@ -2481,13 +2691,15 @@ function atualizarPainel() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && chaveCriptografia) {
-    salvarDados().catch(console.error);
+    // Apenas garante a cópia local; não cria uma alteração de nuvem fictícia.
+    salvarLocalSemNuvem().catch(console.error);
   }
 });
 
 window.addEventListener('pagehide', () => {
   if (chaveCriptografia) {
-    salvarDados().catch(console.error);
+    // A sincronização é feita após cada operação real, não no fechamento da página.
+    salvarLocalSemNuvem().catch(console.error);
   }
 });
 
