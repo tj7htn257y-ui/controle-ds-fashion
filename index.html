@@ -106,6 +106,7 @@ th{color:#492d59;background:#faf8fb}
 <button id="botaoEntrarNuvem" type="button" style="margin-top:8px">Entrar na nuvem</button>
 <button id="botaoSairNuvem" type="button" class="secundario oculto" style="margin-top:8px">Sair da conta da nuvem</button>
 <p id="statusNuvem">Aguardando conexão com a nuvem.</p>
+<button id="botaoAtualizarNuvem" type="button" class="secundario oculto" style="margin-top:8px" onclick="carregarVersaoAtualNuvem()">Carregar versão atual da nuvem</button>
 </div>
 
 <p class="aviso">A senha do aplicativo protege seus dados por criptografia local. A senha da conta Supabase é usada somente para autenticar sua conta na nuvem. São senhas diferentes.</p>
@@ -448,7 +449,7 @@ th{color:#492d59;background:#faf8fb}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=20"></script>
+<script src="./app.js?v=21"></script>
 
 <script>
 if ('serviceWorker' in navigator) {
