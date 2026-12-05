@@ -7,7 +7,7 @@ const CHAVE_DADOS = 'ds-fashion-data';
 const CHAVE_BACKUP = 'ds-fashion-backup';
 
 const SUPABASE_URL = 'https://prufsnmbdiiuvdtczuqj.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbWkgXViaoQ_1LxzmB1S';
+const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbKwgXViaoQ_1LxzmB1S';
 const TABELA_NUVEM = 'ds_fashion_cloud';
 
 const encoder = new TextEncoder();
@@ -247,7 +247,6 @@ function iniciarRealtimeNuvem(userId) {
 
 async function carregarVersaoAtualNuvem() {
   if (!supabaseClient || !chaveCriptografia) return;
-
   const confirmar = confirm(
     'O aparelho possui alterações locais que podem não estar na nuvem.\n\n' +
     'Antes de continuar, exporte um backup se precisar guardar essas alterações.\n\n' +
@@ -748,7 +747,6 @@ async function derivarChave(senha, salt) {
     ['encrypt', 'decrypt']
   );
 }
-
 async function criarMetadadosSenha(senha) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const chave = await derivarChave(senha, salt);
@@ -998,7 +996,6 @@ async function verificarSenha() {
 
     chaveCriptografia = null;
     senhaAplicativoAtual = '';
-
     mostrarMensagem('Senha incorreta ou dados indisponíveis.');
   }
 }
@@ -1248,7 +1245,6 @@ function criarPainelBackup() {
 
   atualizarStatusBackup();
 }
-
 function atualizarStatusBackup() {
   const status = $('statusBackup');
   if (!status) return;
@@ -1497,7 +1493,6 @@ function obterClienteIdRelacionado(registro) {
     // Em versões antigas, "cliente" também podia guardar diretamente o ID.
     typeof cliente === 'string' ? cliente : null
   ];
-
   // Primeiro tenta identificar um ID real, sem associar por aproximação.
   for (const id of idsPossiveis) {
     if (id === null || id === undefined || String(id).trim() === '') continue;
@@ -1998,7 +1993,6 @@ async function excluirPagamento(id) {
   if (!confirm(
     'Deseja excluir este pagamento? A dívida será recalculada automaticamente.'
   )) return;
-
   dados.pagamentos = dados.pagamentos.filter(p => p.id !== id);
 
   await salvarDados();
@@ -2498,7 +2492,6 @@ async function excluirVenda(id) {
 
 function prepararAnosRanking() {
   if (!$('anoRanking')) return;
-
   const seletor = $('anoRanking');
   const anoAtual = new Date().getFullYear();
 
