@@ -1297,8 +1297,8 @@ $('pesquisaCliente').addEventListener('input', atualizarClientes);
    DÍVIDAS E PAGAMENTOS
 ========================================= */
 
-// Compatibilidade com cadastros de versões anteriores: algumas vendas podem
-// ter guardado o vínculo do cliente em campos com nomes diferentes.
+// Compatibilidade com cadastros antigos. Versões anteriores gravaram o
+// vínculo do cliente em campos diferentes e, em alguns casos, como texto.
 function normalizarTextoFinanceiro(valor) {
   return String(valor ?? '')
     .normalize('NFD')
@@ -1307,8 +1307,6 @@ function normalizarTextoFinanceiro(valor) {
     .toLocaleLowerCase('pt-BR');
 }
 
-// Resolve IDs antigos somente quando eles realmente pertencem a um cliente.
-// Se o ID estiver inválido, tenta recuperar pelo nome exato e único.
 function obterClienteIdRelacionado(registro) {
   if (!registro || typeof registro !== 'object') return '';
 
@@ -1320,29 +1318,45 @@ function obterClienteIdRelacionado(registro) {
     registro.client_id,
     cliente && typeof cliente === 'object'
       ? (cliente.id || cliente.clienteId || cliente.cliente_id)
-      : null
+      : null,
+    // Em versões antigas, "cliente" também podia guardar diretamente o ID.
+    typeof cliente === 'string' ? cliente : null
   ];
 
+  // Primeiro tenta identificar um ID real, sem associar por aproximação.
   for (const id of idsPossiveis) {
     if (id === null || id === undefined || String(id).trim() === '') continue;
     const encontrado = dados.clientes.find(c => String(c.id) === String(id));
     if (encontrado) return String(encontrado.id);
   }
 
-  const nomeInformado = registro.clienteNome || registro.nomeCliente ||
-    registro.nome_cliente ||
-    (cliente && typeof cliente === 'object'
+  // Se o campo antigo guardava o nome no lugar do ID, só associa quando
+  // houver exatamente um cliente com o mesmo nome (ignorando acentos/caixa).
+  const nomesPossiveis = [
+    registro.clienteNome,
+    registro.nomeCliente,
+    registro.nome_cliente,
+    cliente && typeof cliente === 'object'
       ? (cliente.nome || cliente.name || '')
-      : (typeof cliente === 'string' ? cliente : ''));
+      : (typeof cliente === 'string' ? cliente : ''),
+    registro.clienteId,
+    registro.cliente_id,
+    registro.idCliente,
+    registro.client_id
+  ];
 
-  const nome = normalizarTextoFinanceiro(nomeInformado);
-  if (!nome) return '';
+  for (const nomeInformado of nomesPossiveis) {
+    const nome = normalizarTextoFinanceiro(nomeInformado);
+    if (!nome) continue;
 
-  const encontrados = dados.clientes.filter(c =>
-    normalizarTextoFinanceiro(c.nome) === nome
-  );
+    const encontrados = dados.clientes.filter(c =>
+      normalizarTextoFinanceiro(c.nome) === nome
+    );
 
-  return encontrados.length === 1 ? String(encontrados[0].id) : '';
+    if (encontrados.length === 1) return String(encontrados[0].id);
+  }
+
+  return '';
 }
 
 function normalizarDadosFinanceiros() {
@@ -1352,14 +1366,16 @@ function normalizarDadosFinanceiros() {
   dados.vendas = Array.isArray(dados.vendas) ? dados.vendas : [];
   dados.pagamentos = Array.isArray(dados.pagamentos) ? dados.pagamentos : [];
 
-  dados.vendas = dados.vendas.map(v => ({
-    ...v,
-    clienteId: obterClienteIdRelacionado(v)
-  }));
-  dados.pagamentos = dados.pagamentos.map(p => ({
-    ...p,
-    clienteId: obterClienteIdRelacionado(p)
-  }));
+  // Não apaga o vínculo legado quando não for possível resolvê-lo com
+  // segurança. Assim, um registro ambíguo não perde a informação original.
+  dados.vendas = dados.vendas.map(v => {
+    const clienteId = obterClienteIdRelacionado(v);
+    return clienteId ? { ...v, clienteId } : { ...v };
+  });
+  dados.pagamentos = dados.pagamentos.map(p => {
+    const clienteId = obterClienteIdRelacionado(p);
+    return clienteId ? { ...p, clienteId } : { ...p };
+  });
 }
 
 function vendaPendente(v) {
@@ -2107,8 +2123,8 @@ $('formVenda').addEventListener('submit', async event => {
   }
 
   const clienteSelecionadoId = String($('vendaCliente').value || '').trim();
-  if (pagamentoMetodo === 'Fiado' && !clienteSelecionadoId) {
-    alert('Para registrar uma venda fiada, selecione um cliente.');
+  if (!clienteSelecionadoId) {
+    alert('Selecione um cliente para vincular esta venda ao cadastro. Se necessário, use “Cadastrar cliente nesta venda”.');
     $('vendaCliente').focus();
     return;
   }
@@ -2231,7 +2247,7 @@ function editarVenda(id) {
   atualizarSeletores();
 
   $('vendaData').value = v.data || '';
-  $('vendaCliente').value = v.clienteId || '';
+  $('vendaCliente').value = obterClienteIdRelacionado(v) || '';
   $('vendaProduto').value = v.produtoId || '';
   $('vendaDescricao').value = v.descricao || '';
   $('vendaCusto').value = v.custo;
@@ -2313,12 +2329,13 @@ function atualizarRanking() {
   const totais = new Map();
 
   dados.vendas
-    .filter(v => v.clienteId)
+    .filter(v => obterClienteIdRelacionado(v))
     .filter(v => (v.data || '').startsWith(ano))
     .filter(v => loja === 'todas' || v.loja === loja)
     .forEach(v => {
-      const atual = totais.get(v.clienteId) || 0;
-      totais.set(v.clienteId, atual + numero(v.valor));
+      const clienteId = obterClienteIdRelacionado(v);
+      const atual = totais.get(clienteId) || 0;
+      totais.set(clienteId, atual + numero(v.valor));
     });
 
   const ranking = [...totais.entries()]
@@ -2383,8 +2400,8 @@ function criarResumoLoja(loja) {
   });
 
   const clientesComMovimento = new Set([
-    ...vendas.filter(v => v.clienteId).map(v => v.clienteId),
-    ...dados.pagamentos.map(p => p.clienteId)
+    ...vendas.map(v => obterClienteIdRelacionado(v)).filter(Boolean),
+    ...dados.pagamentos.map(p => obterClienteIdRelacionado(p)).filter(Boolean)
   ]);
 
   clientesComMovimento.forEach(clienteId => {
@@ -2404,7 +2421,7 @@ function criarResumoLoja(loja) {
   const lucro = faturamento - custos - taxas;
 
   const clientes = new Set(
-    vendas.filter(v => v.clienteId).map(v => v.clienteId)
+    vendas.map(v => obterClienteIdRelacionado(v)).filter(Boolean)
   );
 
   return {
