@@ -1467,55 +1467,78 @@ async function excluirCliente(id) {
     return;
   }
 
-  // Segurança: preserva vendas e pagamentos vinculados ao cliente.
+  // Identifica todo o histórico financeiro associado ao cliente.
+  // A função também reconhece os formatos antigos de vínculo.
+  const clienteId = String(cliente.id);
   const vendasVinculadas = dados.vendas.filter(v =>
-    obterClienteIdRelacionado(v) === String(cliente.id)
+    obterClienteIdRelacionado(v) === clienteId
   );
   const pagamentosVinculados = dados.pagamentos.filter(p =>
-    obterClienteIdRelacionado(p) === String(cliente.id)
+    obterClienteIdRelacionado(p) === clienteId
   );
 
-  if (vendasVinculadas.length || pagamentosVinculados.length) {
-    alert(
-      'Este cliente não pode ser excluído porque possui histórico financeiro vinculado.\n\n' +
-      'Vendas: ' + vendasVinculadas.length + '\n' +
-      'Pagamentos: ' + pagamentosVinculados.length + '\n\n' +
-      'O histórico foi preservado. Não exclua manualmente esses registros.'
-    );
-    return;
-  }
-
   const confirmar = confirm(
-    'Deseja realmente excluir o cliente "' + (cliente.nome || 'Sem nome') + '"?\n\n' +
-    'Esta ação não poderá ser desfeita. Somente o cadastro do cliente será removido.'
+    'CONFIRMAR EXCLUSÃO DEFINITIVA\n\n' +
+    'Cliente: ' + (cliente.nome || 'Sem nome') + '\n\n' +
+    'Também serão excluídos:\n' +
+    '• Vendas: ' + vendasVinculadas.length + '\n' +
+    '• Pagamentos recebidos/registrados: ' + pagamentosVinculados.length + '\n\n' +
+    'Isso inclui compras, fiado, parcelas e pagamentos parciais vinculados a este cliente.\n\n' +
+    'O cadastro e todo o histórico financeiro dele serão apagados. ' +
+    'Os produtos e os dados dos demais clientes serão preservados.\n\n' +
+    'Esta ação não pode ser desfeita. Deseja continuar?'
   );
   if (!confirmar) return;
 
+  // Mantém referências anteriores para restaurar os dados se o salvamento local falhar.
   const clientesAnteriores = dados.clientes;
+  const vendasAnteriores = dados.vendas;
+  const pagamentosAnteriores = dados.pagamentos;
+
+  dados.vendas = dados.vendas.filter(v =>
+    !vendasVinculadas.includes(v)
+  );
+  dados.pagamentos = dados.pagamentos.filter(p =>
+    !pagamentosVinculados.includes(p)
+  );
   dados.clientes = dados.clientes.filter(c =>
-    String(c.id) !== String(cliente.id)
+    String(c.id) !== clienteId
   );
 
   try {
     await salvarDados();
 
-    if (String(clienteDetalhadoId) === String(cliente.id)) {
+    if (String(clienteDetalhadoId) === clienteId) {
       fecharDetalheCliente();
     }
-    if ($('clienteId').value === String(cliente.id)) {
+    if ($('clienteId') && String($('clienteId').value) === clienteId) {
       limparCliente();
     }
 
     atualizarTudo();
-    alert('Cliente excluído com sucesso.');
-  } catch (erro) {
-    // Restaura o cadastro se o salvamento local/remoto falhar.
-    dados.clientes = clientesAnteriores;
-    atualizarTudo();
-    console.error('Falha ao excluir cliente:', erro);
+
+    const mensagemNuvem = conflitoNuvem
+      ? '\n\nA exclusão foi salva neste aparelho, mas o envio à nuvem está pausado por um conflito. Resolva a sincronização antes de considerar a nuvem atualizada.'
+      : (envioNuvemPendente || alteracoesLocaisPendentes
+        ? '\n\nA exclusão foi salva neste aparelho. A sincronização com a nuvem está pendente; mantenha o aplicativo conectado e verifique o status da nuvem.'
+        : '\n\nConfira o status da nuvem no aplicativo para confirmar a sincronização.');
+
     alert(
-      'Não foi possível salvar a exclusão. O cadastro foi restaurado.\n\n' +
-      (erro && erro.message ? erro.message : 'Verifique a conexão e tente novamente.')
+      'Cliente e histórico financeiro vinculado excluídos deste aparelho.' +
+      '\n\nVendas excluídas: ' + vendasVinculadas.length +
+      '\nPagamentos excluídos: ' + pagamentosVinculados.length +
+      mensagemNuvem
+    );
+  } catch (erro) {
+    // Restaura os três conjuntos de dados se o salvamento local falhar.
+    dados.clientes = clientesAnteriores;
+    dados.vendas = vendasAnteriores;
+    dados.pagamentos = pagamentosAnteriores;
+    atualizarTudo();
+    console.error('Falha ao excluir cliente e histórico:', erro);
+    alert(
+      'Não foi possível salvar a exclusão. Os dados do cliente foram restaurados.\n\n' +
+      (erro && erro.message ? erro.message : 'Verifique o aplicativo e tente novamente.')
     );
   }
 }
@@ -2512,6 +2535,28 @@ function atualizarVendas() {
     .filter(v => !filtroMes || (v.data || '').slice(0, 7) === filtroMes)
     .slice()
     .sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+
+  // Resumo do mesmo conjunto de vendas exibido na tabela (mês + loja).
+  const resumoMensal = vendas.reduce((resumo, v) => {
+    const valor = numero(v.valor);
+    const custo = numero(v.custo);
+    const taxa = numero(v.taxaValor);
+    resumo.faturamento += valor;
+    resumo.taxas += taxa;
+    resumo.lucro += valor - custo - (vendaPendente(v) ? 0 : taxa);
+    resumo.quantidade += 1;
+    return resumo;
+  }, { faturamento: 0, taxas: 0, lucro: 0, quantidade: 0 });
+
+  if ($('resumoMesFaturamento')) {
+    $('resumoMesFaturamento').textContent = dinheiro(resumoMensal.faturamento);
+    $('resumoMesTaxas').textContent = dinheiro(resumoMensal.taxas);
+    $('resumoMesLucro').textContent = dinheiro(resumoMensal.lucro);
+    $('resumoMesQuantidade').textContent = String(resumoMensal.quantidade);
+    $('tituloResumoMes').textContent = filtroMes
+      ? 'Resumo de ' + filtroMes.split('-').reverse().join('/')
+      : 'Resumo do período selecionado';
+  }
 
   if (!vendas.length) {
     lista.innerHTML =
