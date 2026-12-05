@@ -127,7 +127,7 @@ function atualizarBotoesNuvem() {
       );
     } else {
       mostrarStatusNuvem(
-        'Conta da nuvem desconectada. Entre na nuvem para sincronizar seus dados.'
+        'Sem conexão autenticada. Toque em “Entrar na nuvem” para sincronizar.'
       );
     }
   });
@@ -146,7 +146,7 @@ function iniciarSupabase() {
     );
   } catch (erro) {
     console.error('Falha ao inicializar o Supabase:', erro);
-    mostrarStatusNuvem('Falha ao inicializar o Supabase: ' + (erro.message || 'erro desconhecido'));
+    mostrarStatusNuvem('Falha ao inicializar a conexão com o Supabase: ' + erro.message);
     return;
   }
 
@@ -431,11 +431,7 @@ async function sincronizarComNuvem() {
 
     if (!registro) {
       await enviarDadosNuvem();
-
-      mostrarStatusNuvem(
-        'Primeiro envio concluído. Dados protegidos na nuvem.'
-      );
-
+      mostrarStatusNuvem('Primeiro envio concluído. Dados protegidos na nuvem.');
       return;
     }
 
@@ -453,35 +449,30 @@ async function sincronizarComNuvem() {
     );
 
     const teste = await crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: new Uint8Array(meta.iv)
-      },
+      { name: 'AES-GCM', iv: new Uint8Array(meta.iv) },
       chaveRemota,
       new Uint8Array(meta.teste)
     );
 
     if (decoder.decode(teste) !== 'DS Fashion') {
-      throw new Error(
-        'A senha do aplicativo não corresponde aos dados da nuvem.'
-      );
+      throw new Error('A senha do aplicativo não corresponde aos dados da nuvem.');
     }
 
     const conteudo = typeof registro.encrypted_data === 'string'
       ? JSON.parse(registro.encrypted_data)
       : registro.encrypted_data;
 
+    if (!conteudo || !Array.isArray(conteudo.iv) || !Array.isArray(conteudo.dados)) {
+      throw new Error('O conteúdo criptografado da nuvem está incompleto ou inválido.');
+    }
+
     const resultado = await crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: new Uint8Array(conteudo.iv)
-      },
+      { name: 'AES-GCM', iv: new Uint8Array(conteudo.iv) },
       chaveRemota,
       new Uint8Array(conteudo.dados)
     );
 
     const carregado = JSON.parse(decoder.decode(resultado));
-
     const novosDados = {
       clientes: Array.isArray(carregado.clientes) ? carregado.clientes : [],
       produtos: Array.isArray(carregado.produtos) ? carregado.produtos : [],
@@ -493,15 +484,15 @@ async function sincronizarComNuvem() {
 
     if (localExiste) {
       const carregarRemoto = confirm(
-        'Encontramos dados sincronizados na nuvem.\n\n' +
-        'OK: carregar os dados da nuvem neste aparelho.\n' +
+        'Encontramos dados sincronizados na nuvem.\\n\\n' +
+        'OK: carregar os dados da nuvem neste aparelho.\\n' +
         'Cancelar: manter os dados que já estão neste aparelho.'
       );
 
       if (!carregarRemoto) {
         const enviarLocal = confirm(
-          'Os dados locais foram preservados.\n\n' +
-          'Deseja enviar os dados deste aparelho para a nuvem?\n' +
+          'Os dados locais foram preservados.\\n\\n' +
+          'Deseja enviar os dados deste aparelho para a nuvem?\\n' +
           'Isso substituirá a cópia remota desta conta.'
         );
 
@@ -516,50 +507,34 @@ async function sincronizarComNuvem() {
     }
 
     carregandoNuvem = true;
-
     dados = novosDados;
     normalizarDadosFinanceiros();
     chaveCriptografia = chaveRemota;
     metadadosSenha = meta;
-
     localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
 
     await salvarLocalSemNuvem();
-
     carregandoNuvem = false;
-
     atualizarTudo();
-
     mostrarStatusNuvem('Dados da nuvem carregados com sucesso.');
 
   } catch (erro) {
     carregandoNuvem = false;
-
     console.error('Erro na sincronização:', erro);
-
-    mostrarStatusNuvem('Falha na sincronização: ' + erro.message);
+    mostrarStatusNuvem('Falha na sincronização: ' + (erro.message || 'erro desconhecido'));
 
   } finally {
     carregandoNuvem = false;
     sincronizacaoEmAndamento = false;
 
-    if (
-      envioNuvemPendente &&
-      chaveCriptografia &&
-      supabaseClient &&
-      !saidaSincronizando
-    ) {
+    if (envioNuvemPendente && chaveCriptografia && supabaseClient && !saidaSincronizando) {
       try {
-        const { data } = await supabaseClient.auth.getSession();
-
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) throw error;
         if (data.session) await enviarDadosNuvem();
-
       } catch (erro) {
         console.error('Erro ao concluir envio pendente:', erro);
-
-        mostrarStatusNuvem(
-          'Dados salvos no aparelho. Envio pendente: ' + erro.message
-        );
+        mostrarStatusNuvem('Dados locais preservados. Envio pendente: ' + (erro.message || 'erro desconhecido'));
       }
     }
   }
@@ -1298,17 +1273,20 @@ async function excluirCliente(id) {
   const possuiVendas = dados.vendas.some(v => obterClienteIdRelacionado(v) === String(id));
   const possuiPagamentos = dados.pagamentos.some(p => obterClienteIdRelacionado(p) === String(id));
 
-  // Não apaga o cadastro enquanto houver movimentos vinculados: isso evita
-  // deixar dívidas/pagamentos órfãos e invisíveis na tela de clientes.
+  let aviso = 'Deseja realmente excluir este cliente?';
+
   if (possuiVendas || possuiPagamentos) {
-    alert('Este cliente possui vendas ou pagamentos vinculados. Para preservar o histórico e os vínculos financeiros, exclua ou regularize primeiro essas movimentações.');
-    return;
+    aviso =
+      'Este cliente possui histórico de vendas ou pagamentos. ' +
+      'O cadastro será excluído, mas as movimentações serão mantidas. Deseja continuar?';
   }
 
-  if (!confirm('Deseja realmente excluir este cliente?')) return;
+  if (!confirm(aviso)) return;
 
   dados.clientes = dados.clientes.filter(c => c.id !== id);
+
   if (clienteDetalhadoId === id) fecharDetalheCliente();
+
   await salvarDados();
   atualizarTudo();
 }
@@ -1321,34 +1299,54 @@ $('pesquisaCliente').addEventListener('input', atualizarClientes);
 
 // Compatibilidade com cadastros de versões anteriores: algumas vendas podem
 // ter guardado o vínculo do cliente em campos com nomes diferentes.
-function obterClienteIdRelacionado(registro) {
-  if (!registro) return '';
+function normalizarTextoFinanceiro(valor) {
+  return String(valor ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLocaleLowerCase('pt-BR');
+}
 
-  const direto = registro.clienteId || registro.cliente_id ||
-    registro.idCliente || registro.client_id;
-  if (direto) return String(direto);
+// Resolve IDs antigos somente quando eles realmente pertencem a um cliente.
+// Se o ID estiver inválido, tenta recuperar pelo nome exato e único.
+function obterClienteIdRelacionado(registro) {
+  if (!registro || typeof registro !== 'object') return '';
 
   const cliente = registro.cliente;
-  if (cliente && typeof cliente === 'object') {
-    const id = cliente.id || cliente.clienteId || cliente.cliente_id;
-    if (id) return String(id);
-  } else if (typeof cliente === 'string') {
-    const porId = dados.clientes.find(c => String(c.id) === cliente);
-    if (porId) return String(porId.id);
+  const idsPossiveis = [
+    registro.clienteId,
+    registro.cliente_id,
+    registro.idCliente,
+    registro.client_id,
+    cliente && typeof cliente === 'object'
+      ? (cliente.id || cliente.clienteId || cliente.cliente_id)
+      : null
+  ];
+
+  for (const id of idsPossiveis) {
+    if (id === null || id === undefined || String(id).trim() === '') continue;
+    const encontrado = dados.clientes.find(c => String(c.id) === String(id));
+    if (encontrado) return String(encontrado.id);
   }
 
-  const nome = String(registro.clienteNome || registro.nomeCliente ||
-    registro.nome_cliente || (typeof cliente === 'string' ? cliente : '')).trim().toLocaleLowerCase('pt-BR');
+  const nomeInformado = registro.clienteNome || registro.nomeCliente ||
+    registro.nome_cliente ||
+    (cliente && typeof cliente === 'object'
+      ? (cliente.nome || cliente.name || '')
+      : (typeof cliente === 'string' ? cliente : ''));
+
+  const nome = normalizarTextoFinanceiro(nomeInformado);
   if (!nome) return '';
 
   const encontrados = dados.clientes.filter(c =>
-    String(c.nome || '').trim().toLocaleLowerCase('pt-BR') === nome
+    normalizarTextoFinanceiro(c.nome) === nome
   );
-  // Só associa automaticamente quando o nome identifica um único cliente.
+
   return encontrados.length === 1 ? String(encontrados[0].id) : '';
 }
 
 function normalizarDadosFinanceiros() {
+  dados = dados && typeof dados === 'object' ? dados : {};
   dados.clientes = Array.isArray(dados.clientes) ? dados.clientes : [];
   dados.produtos = Array.isArray(dados.produtos) ? dados.produtos : [];
   dados.vendas = Array.isArray(dados.vendas) ? dados.vendas : [];
@@ -1365,11 +1363,13 @@ function normalizarDadosFinanceiros() {
 }
 
 function vendaPendente(v) {
-  const status = String(v.status || '').trim().toLocaleLowerCase('pt-BR');
-  const pagamento = String(v.pagamento || v.formaPagamento || '')
-    .trim().toLocaleLowerCase('pt-BR');
-  return status === 'pendente' || status === 'em aberto' ||
-    pagamento === 'fiado' || pagamento === 'a prazo';
+  const status = normalizarTextoFinanceiro(v.status);
+  const pagamento = normalizarTextoFinanceiro(v.pagamento || v.formaPagamento);
+
+  return [
+    'pendente', 'em aberto', 'aberto', 'a receber',
+    'nao pago', 'nao recebida', 'nao recebido'
+  ].includes(status) || ['fiado', 'a prazo', 'prazo'].includes(pagamento);
 }
 
 function calcularAlocacoes(clienteId) {
@@ -1377,48 +1377,52 @@ function calcularAlocacoes(clienteId) {
     .filter(v => obterClienteIdRelacionado(v) === String(clienteId) && vendaPendente(v))
     .slice()
     .sort((a, b) =>
-      (a.data || '').localeCompare(b.data || '') ||
-      (a.id || '').localeCompare(b.id || '')
+      String(a.data || '').localeCompare(String(b.data || '')) ||
+      String(a.id || '').localeCompare(String(b.id || ''))
     );
 
   const saldos = new Map();
-
-  vendasPendentes.forEach(v => {
-    saldos.set(v.id, centavos(v.valor));
-  });
+  vendasPendentes.forEach(v => saldos.set(String(v.id), centavos(v.valor)));
 
   const pagamentos = dados.pagamentos
     .filter(p => obterClienteIdRelacionado(p) === String(clienteId))
     .slice()
     .sort((a, b) =>
-      (a.data || '').localeCompare(b.data || '') ||
-      (a.id || '').localeCompare(b.id || '')
+      String(a.data || '').localeCompare(String(b.data || '')) ||
+      String(a.id || '').localeCompare(String(b.id || ''))
     );
 
   const alocacoes = [];
 
   pagamentos.forEach(p => {
-    let restante = centavos(p.valor);
-    const valorPagamento = centavos(p.valor);
-
-    const taxaTotal = centavos(
-      p.taxaValor !== undefined
+    let restante = Math.max(0, centavos(p.valor));
+    const valorPagamento = restante;
+    const taxaTotal = Math.max(0, centavos(
+      p.taxaValor !== undefined && p.taxaValor !== null
         ? p.taxaValor
         : numero(p.valor) * numero(p.taxaPercentual) / 100
+    ));
+    let taxaJaAlocada = 0;
+
+    // Um pagamento não pode quitar uma venda que ainda não havia ocorrido.
+    const vendasElegiveis = vendasPendentes.filter(v =>
+      !p.data || !v.data || String(v.data) <= String(p.data)
     );
 
-    for (const venda of vendasPendentes) {
+    for (const venda of vendasElegiveis) {
       if (restante <= 0) break;
 
-      const saldoAtual = saldos.get(venda.id) || 0;
-
+      const vendaId = String(venda.id);
+      const saldoAtual = saldos.get(vendaId) || 0;
       if (saldoAtual <= 0) continue;
 
       const aplicado = Math.min(restante, saldoAtual);
-
-      const taxaParte = valorPagamento > 0
-        ? Math.round(taxaTotal * aplicado / valorPagamento)
+      const acumuladoAposAplicacao = valorPagamento - restante + aplicado;
+      const taxaAcumuladaAposAplicacao = valorPagamento > 0
+        ? Math.min(taxaTotal, Math.round(taxaTotal * acumuladoAposAplicacao / valorPagamento))
         : 0;
+      const taxaParte = Math.max(0, taxaAcumuladaAposAplicacao - taxaJaAlocada);
+      taxaJaAlocada += taxaParte;
 
       alocacoes.push({
         pagamentoId: p.id,
@@ -1429,36 +1433,36 @@ function calcularAlocacoes(clienteId) {
         liquido: (aplicado - taxaParte) / 100
       });
 
-      saldos.set(venda.id, saldoAtual - aplicado);
+      saldos.set(vendaId, saldoAtual - aplicado);
       restante -= aplicado;
     }
   });
 
-  return {
-    saldos,
-    alocacoes,
-    vendasPendentes,
-    pagamentos
-  };
+  return { saldos, alocacoes, vendasPendentes, pagamentos };
 }
 
 function obterResumoCliente(clienteId) {
   const calculo = calcularAlocacoes(clienteId);
+  const vendasCliente = dados.vendas
+    .filter(v => obterClienteIdRelacionado(v) === String(clienteId))
+    .slice()
+    .sort((a, b) =>
+      String(b.data || '').localeCompare(String(a.data || '')) ||
+      String(a.id || '').localeCompare(String(b.id || ''))
+    );
 
   const totalDivida = calculo.vendasPendentes.reduce(
-    (s, v) => s + numero(v.valor),
-    0
+    (s, v) => s + numero(v.valor), 0
   );
-
   const totalPago = calculo.alocacoes.reduce(
-    (s, a) => s + a.valor,
-    0
+    (s, a) => s + a.valor, 0
   );
 
   return {
     totalDivida,
     totalPago,
     saldoDevedor: Math.max(0, totalDivida - totalPago),
+    vendasCliente,
     ...calculo
   };
 }
@@ -1523,17 +1527,19 @@ function atualizarDetalheCliente() {
     );
   }
 
-  const vendas = resumo.vendasPendentes;
+  const vendas = resumo.vendasCliente;
 
   if (!vendas.length) {
     painelCompras.innerHTML = `
-      <h3>Compras em aberto</h3>
-      <p class="vazio">Este cliente não possui compras pendentes.</p>`;
+      <h3>Compras e dívidas</h3>
+      <p class="vazio">Este cliente ainda não possui vendas vinculadas.</p>`;
   } else {
     const linhas = vendas.map(v => {
       const original = numero(v.valor);
-      const saldo = (resumo.saldos.get(v.id) || 0) / 100;
-      const pago = Math.max(0, original - saldo);
+      const pendente = vendaPendente(v);
+      const saldo = pendente ? (resumo.saldos.get(String(v.id)) || 0) / 100 : 0;
+      const pago = pendente ? Math.max(0, original - saldo) : original;
+      const situacao = saldo > 0.001 ? 'Em aberto' : 'Quitada / recebida';
 
       return `
         <tr>
@@ -1543,11 +1549,12 @@ function atualizarDetalheCliente() {
           <td>${dinheiro(original)}</td>
           <td>${dinheiro(pago)}</td>
           <td><strong>${dinheiro(saldo)}</strong></td>
+          <td>${situacao}</td>
         </tr>`;
     }).join('');
 
     painelCompras.innerHTML = `
-      <h3>Compras que originaram a dívida</h3>
+      <h3>Histórico de compras e dívidas</h3>
       <div class="listas">
         <table>
           <thead>
@@ -1558,6 +1565,7 @@ function atualizarDetalheCliente() {
               <th>Valor original</th>
               <th>Já pago</th>
               <th>Falta pagar</th>
+              <th>Situação</th>
             </tr>
           </thead>
           <tbody>${linhas}</tbody>
@@ -2008,7 +2016,7 @@ function atualizarSeletores() {
   const lojaVenda = $('vendaLoja').value;
 
   $('vendaCliente').innerHTML =
-    '<option value="">Selecione o cliente da venda</option>';
+    '<option value="">Venda sem cliente cadastrado</option>';
 
   dados.clientes.forEach(c => {
     const option = document.createElement('option');
@@ -2099,8 +2107,8 @@ $('formVenda').addEventListener('submit', async event => {
   }
 
   const clienteSelecionadoId = String($('vendaCliente').value || '').trim();
-  if (!clienteSelecionadoId) {
-    alert('Selecione o cliente desta venda para manter o histórico e as dívidas vinculados corretamente.');
+  if (pagamentoMetodo === 'Fiado' && !clienteSelecionadoId) {
+    alert('Para registrar uma venda fiada, selecione um cliente.');
     $('vendaCliente').focus();
     return;
   }
@@ -2248,20 +2256,12 @@ function editarVenda(id) {
 }
 
 async function excluirVenda(id) {
-  const venda = dados.vendas.find(v => String(v.id) === String(id));
-  if (!venda) return;
+  if (!confirm(
+    'Deseja excluir esta venda? Os pagamentos registrados serão mantidos.'
+  )) return;
 
-  const clienteId = obterClienteIdRelacionado(venda);
-  if (clienteId) {
-    const alocacoes = calcularAlocacoes(clienteId).alocacoes;
-    if (alocacoes.some(a => String(a.vendaId) === String(id))) {
-      alert('Esta venda já possui pagamentos vinculados. Não é seguro excluí-la porque os pagamentos poderiam ser transferidos para outra dívida. Edite a venda ou regularize os pagamentos antes de excluir.');
-      return;
-    }
-  }
+  dados.vendas = dados.vendas.filter(v => v.id !== id);
 
-  if (!confirm('Deseja excluir esta venda?')) return;
-  dados.vendas = dados.vendas.filter(v => String(v.id) !== String(id));
   await salvarDados();
   atualizarTudo();
 }
@@ -2475,8 +2475,8 @@ window.addEventListener('pagehide', () => {
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Liga os controles da tela inicial: sem estes listeners os botões pareciam
-  // ativos, mas não executavam nenhuma ação.
+  // Os listeners são ligados antes da verificação de rede para não deixar
+  // os controles da tela inicial sem ação se o Supabase estiver lento.
   $('botaoAcesso').addEventListener('click', async () => {
     if (localStorage.getItem(CHAVE_SENHA)) await verificarSenha();
     else await configurarSenha();
@@ -2499,9 +2499,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.error('Falha ao preparar acesso pela nuvem:', erro);
     mostrarStatusNuvem('Não foi possível verificar a nuvem: ' + (erro.message || 'erro desconhecido'));
 
-    // Se já existe senha local, ainda permitimos desbloquear o aparelho.
-    // Se não existe, bloqueamos a criação para não sobrescrever um cadastro
-    // remoto cuja existência/criptografia não pôde ser conferida.
+    // Se já há senha local, permite abrir o aparelho sem substituir a nuvem.
     if (localStorage.getItem(CHAVE_SENHA)) {
       atualizarTelaAcesso();
       $('botaoAcesso').disabled = false;
