@@ -1298,20 +1298,17 @@ async function excluirCliente(id) {
   const possuiVendas = dados.vendas.some(v => obterClienteIdRelacionado(v) === String(id));
   const possuiPagamentos = dados.pagamentos.some(p => obterClienteIdRelacionado(p) === String(id));
 
-  let aviso = 'Deseja realmente excluir este cliente?';
-
+  // Não apaga o cadastro enquanto houver movimentos vinculados: isso evita
+  // deixar dívidas/pagamentos órfãos e invisíveis na tela de clientes.
   if (possuiVendas || possuiPagamentos) {
-    aviso =
-      'Este cliente possui histórico de vendas ou pagamentos. ' +
-      'O cadastro será excluído, mas as movimentações serão mantidas. Deseja continuar?';
+    alert('Este cliente possui vendas ou pagamentos vinculados. Para preservar o histórico e os vínculos financeiros, exclua ou regularize primeiro essas movimentações.');
+    return;
   }
 
-  if (!confirm(aviso)) return;
+  if (!confirm('Deseja realmente excluir este cliente?')) return;
 
   dados.clientes = dados.clientes.filter(c => c.id !== id);
-
   if (clienteDetalhadoId === id) fecharDetalheCliente();
-
   await salvarDados();
   atualizarTudo();
 }
@@ -2251,12 +2248,20 @@ function editarVenda(id) {
 }
 
 async function excluirVenda(id) {
-  if (!confirm(
-    'Deseja excluir esta venda? Os pagamentos registrados serão mantidos.'
-  )) return;
+  const venda = dados.vendas.find(v => String(v.id) === String(id));
+  if (!venda) return;
 
-  dados.vendas = dados.vendas.filter(v => v.id !== id);
+  const clienteId = obterClienteIdRelacionado(venda);
+  if (clienteId) {
+    const alocacoes = calcularAlocacoes(clienteId).alocacoes;
+    if (alocacoes.some(a => String(a.vendaId) === String(id))) {
+      alert('Esta venda já possui pagamentos vinculados. Não é seguro excluí-la porque os pagamentos poderiam ser transferidos para outra dívida. Edite a venda ou regularize os pagamentos antes de excluir.');
+      return;
+    }
+  }
 
+  if (!confirm('Deseja excluir esta venda?')) return;
+  dados.vendas = dados.vendas.filter(v => String(v.id) !== String(id));
   await salvarDados();
   atualizarTudo();
 }
@@ -2470,9 +2475,19 @@ window.addEventListener('pagehide', () => {
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
+  // Liga os controles da tela inicial: sem estes listeners os botões pareciam
+  // ativos, mas não executavam nenhuma ação.
+  $('botaoAcesso').addEventListener('click', async () => {
+    if (localStorage.getItem(CHAVE_SENHA)) await verificarSenha();
+    else await configurarSenha();
+  });
+
+  $('botaoCriarContaNuvem').addEventListener('click', criarContaNuvem);
+  $('botaoEntrarNuvem').addEventListener('click', entrarNuvem);
+  $('botaoSairNuvem').addEventListener('click', sairNuvem);
+
   iniciarSupabase();
 
-  // Mantém a criação de senha bloqueada até verificar se já há dados remotos.
   $('botaoAcesso').disabled = true;
   $('botaoAcesso').textContent = 'Verificando cadastro...';
 
@@ -2482,5 +2497,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('botaoAcesso').disabled = false;
   } catch (erro) {
     console.error('Falha ao preparar acesso pela nuvem:', erro);
-    mostrarStatusNuvem('Não foi possível verificar a nuvem. Para evitar sobrescrever dados, atualize a página e tente novamente.');
-    mostr
+    mostrarStatusNuvem('Não foi possível verificar a nuvem: ' + (erro.message || 'erro desconhecido'));
+
+    // Se já existe senha local, ainda permitimos desbloquear o aparelho.
+    // Se não existe, bloqueamos a criação para não sobrescrever um cadastro
+    // remoto cuja existência/criptografia não pôde ser conferida.
+    if (localStorage.getItem(CHAVE_SENHA)) {
+      atualizarTelaAcesso();
+      $('botaoAcesso').disabled = false;
+    } else {
+      $('botaoAcesso').disabled = true;
+      $('botaoAcesso').textContent = 'Aguardando verificação da nuvem';
+      mostrarMensagem('Não crie uma nova senha enquanto a verificação da nuvem estiver indisponível. Verifique a conexão e tente novamente.');
+    }
+  }
+});
