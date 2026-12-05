@@ -431,6 +431,17 @@ th{color:#492d59;background:#faf8fb}
 </div>
 </div>
 
+<div class="painel-loja">
+<h3 id="tituloResumoMes">Resumo do período selecionado</h3>
+<div class="metricas">
+<div class="metrica"><small>Faturamento bruto</small><strong id="resumoMesFaturamento">R$ 0,00</strong></div>
+<div class="metrica"><small>Taxas registradas</small><strong id="resumoMesTaxas">R$ 0,00</strong></div>
+<div class="metrica lucro"><small>Lucro real</small><strong id="resumoMesLucro">R$ 0,00</strong></div>
+<div class="metrica"><small>Quantidade de vendas</small><strong id="resumoMesQuantidade">0</strong></div>
+</div>
+<p class="aviso">O resumo acompanha os filtros de mês e de loja. O faturamento considera o valor total das vendas listadas; o lucro segue o cálculo atual do aplicativo.</p>
+</div>
+
 <div class="listas">
 <table>
 <thead>
@@ -449,7 +460,7 @@ th{color:#492d59;background:#faf8fb}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=22"></script>
+<script src="./app.js?v=23"></script>
 
 <script>
 if ('serviceWorker' in navigator) {
