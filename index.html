@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#24152f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DS Fashion">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <title>Controle DS Fashion</title>
 <link rel="manifest" href="./manifest.json">
 
@@ -67,6 +69,14 @@ th{color:#492d59;background:#faf8fb}
 @media(max-width:520px){
  .filtros{grid-template-columns:1fr}
 }
+@media print{
+ header,nav,form,#painelBackup,.card section .acoes,button{display:none!important}
+ body{background:white}
+ .card{box-shadow:none}
+ #historico{display:block!important}
+}
+/* v24: botões com altura mínima confortável no celular */
+button{min-height:44px}
 </style>
 </head>
 
@@ -97,7 +107,7 @@ th{color:#492d59;background:#faf8fb}
 <p class="aviso">Entre ou crie sua conta para permitir que os dados criptografados sejam sincronizados com o Supabase e acessados em outros aparelhos.</p>
 
 <label for="emailNuvem">E-mail da conta</label>
-<input id="emailNuvem" type="email" autocomplete="username" value="seriodanuzza@gmail.com" placeholder="Seu e-mail">
+<input id="emailNuvem" type="email" autocomplete="username" placeholder="Seu e-mail">
 
 <label for="senhaNuvem">Senha da conta Supabase</label>
 <input id="senhaNuvem" type="password" autocomplete="current-password" placeholder="Crie ou digite sua senha da nuvem">
@@ -143,7 +153,7 @@ th{color:#492d59;background:#faf8fb}
 </div>
 <div class="listas">
 <table>
-<thead><tr><th>Posição</th><th>Cliente</th><th>Total comprado</th></tr></thead>
+<thead><tr><th>Posição</th><th>Cliente</th><th>Total comprado (bruto, inclui fiado)</th></tr></thead>
 <tbody id="listaRanking"><tr><td colspan="3" class="vazio">O ranking será exibido aqui.</td></tr></tbody>
 </table>
 </div>
@@ -159,7 +169,7 @@ th{color:#492d59;background:#faf8fb}
 <div class="metrica"><small>Já recebido</small><strong id="roupasRecebido">R$ 0,00</strong></div>
 <div class="metrica"><small>A receber</small><strong id="roupasAReceber">R$ 0,00</strong></div>
 <div class="metrica"><small>Total de vendas</small><strong id="roupasVendas">0</strong></div>
-<div class="metrica"><small>Clientes cadastrados</small><strong id="roupasClientes">0</strong></div>
+<div class="metrica"><small>Clientes com vendas</small><strong id="roupasClientes">0</strong></div>
 </div>
 </div>
 
@@ -173,7 +183,7 @@ th{color:#492d59;background:#faf8fb}
 <div class="metrica"><small>Já recebido</small><strong id="joiasRecebido">R$ 0,00</strong></div>
 <div class="metrica"><small>A receber</small><strong id="joiasAReceber">R$ 0,00</strong></div>
 <div class="metrica"><small>Total de vendas</small><strong id="joiasVendas">0</strong></div>
-<div class="metrica"><small>Clientes cadastrados</small><strong id="joiasClientes">0</strong></div>
+<div class="metrica"><small>Clientes com vendas</small><strong id="joiasClientes">0</strong></div>
 </div>
 </div>
 
@@ -187,11 +197,11 @@ th{color:#492d59;background:#faf8fb}
 <div class="metrica"><small>Já recebido</small><strong id="totalRecebido">R$ 0,00</strong></div>
 <div class="metrica"><small>A receber</small><strong id="totalAReceber">R$ 0,00</strong></div>
 <div class="metrica"><small>Total de vendas</small><strong id="quantidadeVendas">0</strong></div>
-<div class="metrica"><small>Clientes cadastrados</small><strong id="quantidadeClientes">0</strong></div>
+<div class="metrica"><small>Clientes com vendas</small><strong id="quantidadeClientes">0</strong></div>
 </div>
 </div>
 
-<p class="aviso">O lucro real considera o preço de venda menos o custo do produto e as taxas de cartão. Pagamentos de dívidas serão registrados sem duplicar o faturamento das vendas.</p>
+<p class="aviso">“Clientes cadastrados” em todos os painéis significa o mesmo: clientes com pelo menos uma venda. O lucro real considera o preço de venda menos o custo do produto e as taxas de cartão. Pagamentos de dívidas serão registrados sem duplicar o faturamento das vendas.</p>
 </section>
 
 <section id="clientes" class="card secao">
@@ -241,6 +251,10 @@ th{color:#492d59;background:#faf8fb}
 <option value="Crédito à vista">Crédito à vista</option>
 <option value="Crédito parcelado">Crédito parcelado</option>
 </select>
+
+<label for="pagamentoVenda">Pagamento referente a</label>
+<select id="pagamentoVenda"><option value="">Alocar automaticamente (mais antiga primeiro)</option></select>
+<p class="aviso">Quando houver só uma dívida em aberto, ela já vem selecionada. O pagamento fica vinculado a essa venda e à loja dela.</p>
 
 <div id="camposTaxaPagamento" class="oculto">
 <label for="pagamentoTaxa">Taxa da maquininha (%)</label>
@@ -294,6 +308,9 @@ th{color:#492d59;background:#faf8fb}
 </div>
 </div>
 
+<label for="produtoEstoque">Estoque (unidades — deixe em branco se não quiser controlar)</label>
+<input id="produtoEstoque" type="number" min="0" step="1" placeholder="Ex.: 10">
+
 <div class="resultado">
 <div class="linha"><span>Lucro bruto previsto</span><strong id="produtoLucro">R$ 0,00</strong></div>
 <div class="linha"><span>Margem sobre a venda</span><strong id="produtoMargem">0,00%</strong></div>
@@ -303,9 +320,12 @@ th{color:#492d59;background:#faf8fb}
 <button type="button" class="secundario" onclick="limparProduto()">Limpar</button>
 </form>
 
+<label for="pesquisaProduto">Pesquisar produto</label>
+<input id="pesquisaProduto" placeholder="Digite o nome do produto">
+
 <div class="listas">
 <table>
-<thead><tr><th>Loja</th><th>Produto</th><th>Custo</th><th>Venda</th><th>Ações</th></tr></thead>
+<thead><tr><th>Loja</th><th>Produto</th><th>Custo</th><th>Venda</th><th>Estoque</th><th>Ações</th></tr></thead>
 <tbody id="listaProdutos"></tbody>
 </table>
 </div>
@@ -351,18 +371,23 @@ th{color:#492d59;background:#faf8fb}
 
 <div class="grid">
 <div>
-<label for="vendaCusto">Valor de custo (R$)</label>
+<label for="vendaCusto">Valor de custo unitário (R$)</label>
 <input id="vendaCusto" type="number" min="0" step="0.01" required placeholder="0,00">
 </div>
 <div>
-<label for="vendaValor">Valor de venda (R$)</label>
+<label for="vendaValor">Valor de venda unitário (R$)</label>
 <input id="vendaValor" type="number" min="0" step="0.01" required placeholder="0,00">
+</div>
+<div>
+<label for="vendaQuantidade">Quantidade</label>
+<input id="vendaQuantidade" type="number" min="1" step="1" value="1">
 </div>
 </div>
 
 <div class="resultado">
 <div class="linha"><span>Lucro bruto</span><strong id="vendaLucroBruto">R$ 0,00</strong></div>
 <div class="linha"><span>Margem sobre a venda</span><strong id="vendaMargem">0,00%</strong></div>
+<div class="linha"><span>Total da venda (unitário × quantidade)</span><strong id="vendaTotal">R$ 0,00</strong></div>
 </div>
 
 <label for="vendaPagamento">Forma de pagamento</label>
@@ -376,7 +401,7 @@ th{color:#492d59;background:#faf8fb}
 </select>
 
 <div class="grid">
-<div>
+<div id="campoTaxaVenda">
 <label for="vendaTaxa">Taxa da maquininha (%)</label>
 <input id="vendaTaxa" type="number" min="0" max="100" step="0.01" value="0">
 </div>
@@ -403,7 +428,9 @@ th{color:#492d59;background:#faf8fb}
 <div class="linha"><span>Taxa descontada</span><strong id="vendaTaxaValor">R$ 0,00</strong></div>
 <div class="linha"><span>Valor líquido após taxa</span><strong id="vendaLiquido">R$ 0,00</strong></div>
 <div class="linha"><span>Lucro real</span><strong id="vendaLucroReal">R$ 0,00</strong></div>
+<div class="linha"><span>Valor por parcela</span><strong id="vendaValorParcela">R$ 0,00</strong></div>
 </div>
+<p class="aviso" id="avisoParcelas">Parcelas: o valor total é dividido em parcelas mensais a partir da data da venda. No resumo do mês, conta só a parcela que vence naquele mês — não o total cheio no mês da venda. Vendas antigas sem cronograma contam como 1 parcela no mês da venda.</p>
 
 <label for="vendaObservacao">Observações</label>
 <textarea id="vendaObservacao" rows="2" placeholder="Observações sobre a venda"></textarea>
@@ -429,7 +456,19 @@ th{color:#492d59;background:#faf8fb}
 <label for="filtroMesHistorico">Filtrar por mês</label>
 <input id="filtroMesHistorico" type="month">
 </div>
+<div>
+<label for="filtroStatusHistorico">Situação</label>
+<select id="filtroStatusHistorico">
+<option value="todas">Todas</option>
+<option value="recebido">Recebido</option>
+<option value="pendente">A receber</option>
+</select>
 </div>
+</div>
+
+<label for="pesquisaHistorico">Pesquisar venda</label>
+<input id="pesquisaHistorico" placeholder="Digite o produto ou o cliente">
+<button type="button" class="secundario" onclick="window.print()">Imprimir resumo do mês</button>
 
 <div class="painel-loja">
 <h3 id="tituloResumoMes">Resumo do período selecionado</h3>
@@ -439,7 +478,7 @@ th{color:#492d59;background:#faf8fb}
 <div class="metrica lucro"><small>Lucro real</small><strong id="resumoMesLucro">R$ 0,00</strong></div>
 <div class="metrica"><small>Quantidade de vendas</small><strong id="resumoMesQuantidade">0</strong></div>
 </div>
-<p class="aviso">O resumo acompanha os filtros de mês e de loja. O faturamento considera o valor total das vendas listadas; o lucro segue o cálculo atual do aplicativo.</p>
+<p class="aviso">O resumo acompanha os filtros de mês e de loja. Com parcelas, o faturamento do mês soma só as parcelas que vencem naquele mês (valor, custo e taxa rateados em centavos); vendas pendentes não somam taxa. O lucro segue Faturamento − Custos − Taxas.</p>
 </div>
 
 <div class="listas">
@@ -460,7 +499,7 @@ th{color:#492d59;background:#faf8fb}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=23"></script>
+<script src="./app.js?v=24"></script>
 
 <script>
 if ('serviceWorker' in navigator) {
