@@ -114,6 +114,72 @@ const dinheiro = valor => Number(valor || 0).toLocaleString('pt-BR', {
 const numero = valor => Number(valor || 0);
 
 const centavos = valor => Math.round(numero(valor) * 100);
+const reaisDeCentavos = c => Math.round(c) / 100;
+
+/* v24 — modelo de parcelas (documentado no README):
+   Uma venda com N parcelas guarda em `parcelasDetalhe` um cronograma
+   mensal: a 1ª parcela vence na data da venda e as demais no mesmo dia
+   dos meses seguintes (dia ajustado ao fim do mês, ex. 31/01 -> 28/02).
+   Valor, custo e taxa são rateados em centavos inteiros; o resto dos
+   centavos vai para a última parcela. Vendas antigas, sem cronograma,
+   valem como 1 parcela no mês da venda. */
+function somarMeses(dataISO, meses) {
+  const partes = String(dataISO || '').split('-');
+  if (partes.length !== 3) return dataISO || '';
+  const ano = Number(partes[0]); const mes = Number(partes[1]) - 1; const dia = Number(partes[2]);
+  const alvo = new Date(ano, mes + meses, 1);
+  const ultimoDia = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+  const d = Math.min(dia, ultimoDia);
+  const mm = String(alvo.getMonth() + 1).padStart(2, '0');
+  const dd = String(d).padStart(2, '0');
+  return `${alvo.getFullYear()}-${mm}-${dd}`;
+}
+
+function dividirCentavos(totalCent, n) {
+  const base = Math.floor(totalCent / n);
+  const resto = totalCent - base * n;
+  const partes = Array(n).fill(base);
+  if (n > 0) partes[n - 1] += resto;
+  return partes;
+}
+
+function gerarCronogramaParcelas(v) {
+  const n = Math.max(1, Math.min(60, Number(v.parcelas || 1) || 1));
+  const valores = dividirCentavos(centavos(v.valor), n);
+  const custos = dividirCentavos(centavos(v.custo), n);
+  const taxas = dividirCentavos(centavos(v.taxaValor), n);
+  return valores.map((valorCent, i) => ({
+    n: i + 1,
+    data: somarMeses(v.data || dataHoje(), i),
+    valorCent,
+    custoCent: custos[i],
+    taxaCent: taxas[i]
+  }));
+}
+
+function parcelasDaVenda(v) {
+  if (!v) return [];
+  if (Array.isArray(v.parcelasDetalhe) && v.parcelasDetalhe.length) {
+    return v.parcelasDetalhe.map((parc, i) => ({
+      n: parc.n || i + 1,
+      data: parc.data || v.data || '',
+      valorCent: centavos(parc.valorCent !== undefined ? parc.valorCent / 100 : parc.valor),
+      custoCent: centavos(parc.custoCent !== undefined ? parc.custoCent / 100 : parc.custo),
+      taxaCent: centavos(parc.taxaCent !== undefined ? parc.taxaCent / 100 : parc.taxa)
+    }));
+  }
+  return gerarCronogramaParcelas(v);
+}
+
+function parcelasNoMes(v, mes) {
+  const lista = parcelasDaVenda(v).filter(parc => String(parc.data || '').slice(0, 7) === mes);
+  return {
+    valorCent: lista.reduce((t, parc) => t + parc.valorCent, 0),
+    custoCent: lista.reduce((t, parc) => t + parc.custoCent, 0),
+    taxaCent: lista.reduce((t, parc) => t + parc.taxaCent, 0),
+    quantidade: lista.length
+  };
+}
 
 const percentual = (custo, venda) => {
   venda = numero(venda);
@@ -323,6 +389,7 @@ async function criarContaNuvem() {
 
   const email = $('emailNuvem').value.trim();
   const senha = $('senhaNuvem').value;
+  try { localStorage.setItem('ds-fashion-last-email', email); } catch (e) {}
 
   if (!email || !senha || senha.length < 6) {
     alert('Informe um e-mail válido e uma senha com pelo menos 6 caracteres.');
@@ -365,6 +432,7 @@ async function entrarNuvem() {
 
   const email = $('emailNuvem').value.trim();
   const senha = $('senhaNuvem').value;
+  try { localStorage.setItem('ds-fashion-last-email', email); } catch (e) {}
 
   if (!email || !senha) {
     alert('Informe o e-mail e a senha da nuvem.');
@@ -1218,6 +1286,10 @@ function criarPainelBackup() {
       Exportar backup para iCloud / Arquivos
     </button>
 
+    <label for="arquivoImportarBackup" style="display:block;font-size:13px;margin:12px 0 4px;">Importar backup</label>
+    <input type="file" id="arquivoImportarBackup" accept=".json,application/json" style="width:100%;padding:10px;border:1px solid #d9cedf;border-radius:8px;background:white;">
+    <p style="font-size:12px;color:#716779;margin:6px 0 0;">Restaura um arquivo backup-ds-fashion.json exportado antes. Pede confirmação e usa a senha do aplicativo.</p>
+
     <button type="button" id="botaoSairSincronizando"
       style="display:block;margin-top:10px;padding:10px 14px;
       border:0;border-radius:8px;background:#176b45;color:white;">
@@ -1239,6 +1311,8 @@ function criarPainelBackup() {
 
   // Mantém a exportação manual original.
   $('botaoBackupIcloud').addEventListener('click', exportarBackup);
+  const campoImportar = $('arquivoImportarBackup');
+  if (campoImportar) campoImportar.addEventListener('change', importarBackup);
 
   // Novo botão para sincronizar e bloquear o aplicativo.
   $('botaoSairSincronizando').addEventListener(
@@ -1328,6 +1402,99 @@ async function exportarBackup() {
     console.error(erro);
 
     alert('Não foi possível exportar o backup.');
+  }
+}
+
+/* =========================================
+   IMPORTAR BACKUP (v24)
+   Lê o arquivo exportado por exportarBackup(), valida o formato,
+   descriptografa com a senha do aplicativo e restaura os dados
+   (clientes, produtos, vendas, pagamentos) após confirm().
+   Não altera criptografia, Supabase nem o formato do backup.
+========================================= */
+
+async function importarBackup(evento) {
+  const arquivo = evento && evento.target && evento.target.files
+    ? evento.target.files[0]
+    : null;
+  if (!arquivo) return;
+  try {
+    const texto = await arquivo.text();
+    const conteudo = JSON.parse(texto);
+    const embrulho = conteudo && conteudo.backup ? conteudo.backup : conteudo;
+    if (!embrulho || typeof embrulho !== 'object' || !embrulho.dados || !embrulho.senha) {
+      alert('Arquivo inválido. Escolha um backup-ds-fashion.json exportado por este aplicativo.');
+      return;
+    }
+    const metaImportada = typeof embrulho.senha === 'string' ? JSON.parse(embrulho.senha) : embrulho.senha;
+    if (!metaImportada || !metaImportada.salt || !metaImportada.iv || !metaImportada.teste) {
+      alert('Backup sem metadados de senha. Não foi possível restaurar.');
+      return;
+    }
+    let senha = senhaAplicativoAtual;
+    if (!senha) {
+      senha = prompt('Digite a senha do aplicativo do backup para restaurar:');
+      if (!senha) return;
+    }
+    const chaveImportada = await derivarChave(senha, new Uint8Array(metaImportada.salt));
+    let teste;
+    try {
+      teste = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: new Uint8Array(metaImportada.iv) },
+        chaveImportada,
+        new Uint8Array(metaImportada.teste)
+      );
+    } catch (e) {
+      alert('A senha do aplicativo não corresponde a este backup.');
+      return;
+    }
+    if (decoder.decode(teste) !== 'DS Fashion') {
+      alert('A senha do aplicativo não corresponde a este backup.');
+      return;
+    }
+    const registroDados = typeof embrulho.dados === 'string' ? JSON.parse(embrulho.dados) : embrulho.dados;
+    if (!registroDados || !Array.isArray(registroDados.iv) || !Array.isArray(registroDados.dados)) {
+      alert('O conteúdo criptografado do backup está incompleto.');
+      return;
+    }
+    const resultado = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(registroDados.iv) },
+      chaveImportada,
+      new Uint8Array(registroDados.dados)
+    );
+    const restaurado = JSON.parse(decoder.decode(resultado));
+    if (!restaurado || !Array.isArray(restaurado.clientes) || !Array.isArray(restaurado.vendas)) {
+      alert('O backup não contém dados válidos de clientes e vendas.');
+      return;
+    }
+    const confirmar = confirm(
+      'Restaurar backup de ' + (embrulho.data ? new Date(embrulho.data).toLocaleString('pt-BR') : 'data desconhecida') + '?\n\n' +
+      'Clientes: ' + restaurado.clientes.length + '\n' +
+      'Produtos: ' + (restaurado.produtos || []).length + '\n' +
+      'Vendas: ' + restaurado.vendas.length + '\n' +
+      'Pagamentos: ' + (restaurado.pagamentos || []).length + '\n\n' +
+      'Os dados atuais deste aparelho serão substituídos pelo backup. Exporte um backup atual antes, se precisar guardá-lo.'
+    );
+    if (!confirmar) return;
+    dados = {
+      clientes: restaurado.clientes,
+      produtos: restaurado.produtos || [],
+      vendas: restaurado.vendas,
+      pagamentos: restaurado.pagamentos || []
+    };
+    normalizarDadosFinanceiros();
+    chaveCriptografia = chaveImportada;
+    metadadosSenha = metaImportada;
+    senhaAplicativoAtual = senha;
+    localStorage.setItem(CHAVE_SENHA, JSON.stringify(metaImportada));
+    await salvarDados();
+    atualizarTudo();
+    alert('Backup restaurado com sucesso!');
+  } catch (erro) {
+    console.error('Falha ao importar backup:', erro);
+    alert('Não foi possível importar o backup: ' + (erro && erro.message ? erro.message : 'arquivo inválido.'));
+  } finally {
+    if (evento && evento.target) evento.target.value = '';
   }
 }
 
@@ -1544,6 +1711,7 @@ async function excluirCliente(id) {
 }
 
 $('pesquisaCliente').addEventListener('input', atualizarClientes);
+if ($('pesquisaProduto')) $('pesquisaProduto').addEventListener('input', atualizarProdutos);
 
 /* =========================================
    DÍVIDAS E PAGAMENTOS
@@ -1622,8 +1790,10 @@ function normalizarDadosFinanceiros() {
   // segurança. Assim, um registro ambíguo não perde a informação original.
   dados.vendas = dados.vendas.map(v => {
     const clienteId = obterClienteIdRelacionado(v);
-    return clienteId ? { ...v, clienteId } : { ...v };
+    const base = { ...v, quantidade: Math.max(1, Number(v.quantidade || 1) || 1), parcelas: Math.max(1, Number(v.parcelas || 1) || 1) };
+    return clienteId ? { ...base, clienteId } : base;
   });
+  dados.produtos = dados.produtos.map(prod => ({ ...prod, estoque: prod.estoque === undefined || prod.estoque === null || prod.estoque === '' ? null : Number(prod.estoque) }));
   dados.pagamentos = dados.pagamentos.map(p => {
     const clienteId = obterClienteIdRelacionado(p);
     return clienteId ? { ...p, clienteId } : { ...p };
@@ -1632,6 +1802,7 @@ function normalizarDadosFinanceiros() {
 
 function vendaPendente(v) {
   if (!v || typeof v !== 'object') return false;
+  if (v.quitado === true) return false; // v24: marcada como paga no Histórico
 
   // Compatibilidade com os nomes usados pelas versões antigas do app.
   // A venda pode aparecer no histórico mesmo quando o campo financeiro
@@ -1722,27 +1893,13 @@ function calcularAlocacoes(clienteId) {
         : numero(p.valor) * numero(p.taxaPercentual) / 100
     ));
     let taxaJaAlocada = 0;
-
-    // Um pagamento não pode quitar uma venda que ainda não havia ocorrido.
-    const vendasElegiveis = vendasPendentes.filter(v =>
-      !p.data || !v.data || String(v.data) <= String(p.data)
-    );
-
-    for (const venda of vendasElegiveis) {
-      if (restante <= 0) break;
-
-      const vendaId = String(venda.id);
-      const saldoAtual = saldos.get(vendaId) || 0;
-      if (saldoAtual <= 0) continue;
-
-      const aplicado = Math.min(restante, saldoAtual);
+    const registrar = (venda, aplicado) => {
       const acumuladoAposAplicacao = valorPagamento - restante + aplicado;
       const taxaAcumuladaAposAplicacao = valorPagamento > 0
         ? Math.min(taxaTotal, Math.round(taxaTotal * acumuladoAposAplicacao / valorPagamento))
         : 0;
       const taxaParte = Math.max(0, taxaAcumuladaAposAplicacao - taxaJaAlocada);
       taxaJaAlocada += taxaParte;
-
       alocacoes.push({
         pagamentoId: p.id,
         vendaId: venda.id,
@@ -1751,9 +1908,30 @@ function calcularAlocacoes(clienteId) {
         taxa: taxaParte / 100,
         liquido: (aplicado - taxaParte) / 100
       });
-
-      saldos.set(vendaId, saldoAtual - aplicado);
+      saldos.set(String(venda.id), (saldos.get(String(venda.id)) || 0) - aplicado);
       restante -= aplicado;
+    };
+
+    // v24: pagamento vinculado a uma venda vai primeiro para ela (e para
+    // a loja dela), mesmo que a data da venda seja posterior à do
+    // pagamento. O restante, se houver, segue o FIFO de antes.
+    const vendaVinculada = p.vendaId
+      ? vendasPendentes.find(v => String(v.id) === String(p.vendaId))
+      : null;
+    if (vendaVinculada && restante > 0) {
+      const aplicado = Math.min(restante, saldos.get(String(vendaVinculada.id)) || 0);
+      if (aplicado > 0) registrar(vendaVinculada, aplicado);
+    }
+
+    const vendasElegiveis = vendasPendentes.filter(v =>
+      !p.data || !v.data || String(v.data) <= String(p.data)
+    );
+
+    for (const venda of vendasElegiveis) {
+      if (restante <= 0) break;
+      const saldoAtual = saldos.get(String(venda.id)) || 0;
+      if (saldoAtual <= 0) continue;
+      registrar(venda, Math.min(restante, saldoAtual));
     }
   });
 
@@ -1823,6 +2001,7 @@ function atualizarDetalheCliente() {
   }
 
   const resumo = obterResumoCliente(cliente.id);
+  atualizarSeletorPagamentoVenda();
 
   $('tituloDetalheCliente').textContent =
     'Financeiro de ' + cliente.nome;
@@ -1950,10 +2129,11 @@ function atualizarDetalheCliente() {
 
       const tr = document.createElement('tr');
 
+      const vendaVinculada = p.vendaId ? dados.vendas.find(v => String(v.id) === String(p.vendaId)) : null;
       tr.innerHTML = `
         <td>${escapar(formatarData(p.data))}</td>
         <td>${dinheiro(p.valor)}</td>
-        <td>${escapar(p.metodo || '-')}</td>
+        <td>${escapar(p.metodo || '-')}${vendaVinculada ? '<br><small>' + escapar(vendaVinculada.descricao || 'Venda vinculada') + '</small>' : ''}</td>
         <td>${dinheiro(taxa)}</td>
         <td>${dinheiro(liquido)}</td>
         <td>
@@ -1969,6 +2149,26 @@ function atualizarDetalheCliente() {
   }
 }
 
+function atualizarSeletorPagamentoVenda() {
+  const seletor = $('pagamentoVenda');
+  if (!seletor || !clienteDetalhadoId) return;
+  const atual = seletor.value;
+  const resumo = obterResumoCliente(clienteDetalhadoId);
+  const abertas = resumo.vendasPendentes
+    .map(v => ({ venda: v, saldo: (resumo.saldos.get(String(v.id)) || 0) / 100 }))
+    .filter(item => item.saldo > 0.001);
+  seletor.innerHTML = '<option value="">Alocar automaticamente (mais antiga primeiro)</option>';
+  abertas.forEach(item => {
+    const option = document.createElement('option');
+    option.value = item.venda.id;
+    option.textContent = formatarData(item.venda.data) + ' — ' + nomeLoja(item.venda.loja) + ' — ' + (item.venda.descricao || 'Venda') + ' — saldo ' + dinheiro(item.saldo);
+    seletor.appendChild(option);
+  });
+  // v24: só uma dívida em aberto -> já vem selecionada.
+  if (abertas.length === 1) seletor.value = abertas[0].venda.id;
+  else if (atual) seletor.value = atual;
+}
+
 function limparPagamento() {
   if (!$('formPagamento')) return;
 
@@ -1981,6 +2181,7 @@ function limparPagamento() {
   $('botaoPagamento').textContent = 'Registrar pagamento';
 
   atualizarCamposTaxaPagamento();
+  atualizarSeletorPagamentoVenda();
 }
 
 function atualizarCamposTaxaPagamento() {
@@ -2063,10 +2264,14 @@ $('formPagamento').addEventListener('submit', async event => {
   const taxaReal = usaCartao ? taxaPercentual : 0;
   const taxaValor = valor * taxaReal / 100;
 
+  const vendaVinculadaId = ($('pagamentoVenda') ? $('pagamentoVenda').value : '') || (anterior ? anterior.vendaId || '' : '');
+  const vendaVinculada = vendaVinculadaId ? dados.vendas.find(v => String(v.id) === String(vendaVinculadaId)) : null;
   const pagamento = {
     ...(anterior || {}),
     id: id || gerarId(),
     clienteId,
+    vendaId: vendaVinculada ? vendaVinculada.id : '',
+    loja: vendaVinculada ? vendaVinculada.loja : (anterior ? anterior.loja || '' : ''),
     data: $('pagamentoData').value,
     valor,
     metodo,
@@ -2107,6 +2312,8 @@ function editarPagamento(id) {
   $('pagamentoMetodo').value = p.metodo || 'Dinheiro';
   $('pagamentoTaxa').value = p.taxaPercentual || 0;
   $('pagamentoObservacao').value = p.observacao || '';
+  atualizarSeletorPagamentoVenda();
+  if ($('pagamentoVenda')) $('pagamentoVenda').value = p.vendaId || '';
 
   $('botaoPagamento').textContent = 'Salvar alterações';
 
@@ -2167,14 +2374,18 @@ function atualizarMargens() {
         .replace('.', ',') + '%';
   }
 
-  const custoVenda = numero($('vendaCusto').value);
-  const valorVenda = numero($('vendaValor').value);
+  const quantidade = Math.max(1, Number($('vendaQuantidade') ? $('vendaQuantidade').value : 1) || 1);
+  const custoUnitario = numero($('vendaCusto').value);
+  const valorUnitario = numero($('vendaValor').value);
+  const custoVenda = custoUnitario * quantidade;
+  const valorVenda = valorUnitario * quantidade;
   const taxa = numero($('vendaTaxa').value);
 
   const bruto = valorVenda - custoVenda;
   const taxaValor = valorVenda * taxa / 100;
   const liquido = valorVenda - taxaValor;
   const lucroReal = liquido - custoVenda;
+  const parcelas = Math.max(1, Number($('vendaParcelas') ? $('vendaParcelas').value : 1) || 1);
 
   $('vendaLucroBruto').textContent = dinheiro(bruto);
 
@@ -2184,6 +2395,19 @@ function atualizarMargens() {
   $('vendaTaxaValor').textContent = dinheiro(taxaValor);
   $('vendaLiquido').textContent = dinheiro(liquido);
   $('vendaLucroReal').textContent = dinheiro(lucroReal);
+  if ($('vendaTotal')) $('vendaTotal').textContent = dinheiro(valorVenda);
+  if ($('vendaValorParcela')) $('vendaValorParcela').textContent = dinheiro(valorVenda / parcelas) + (parcelas > 1 ? ' × ' + parcelas : '');
+}
+
+/* v24: taxa da maquininha só existe para cartão na venda (igual ao
+   pagamento de dívida). Dinheiro, Pix e Fiado zeram e escondem o campo. */
+function atualizarCamposTaxaVenda() {
+  const metodo = $('vendaPagamento') ? $('vendaPagamento').value : 'Dinheiro';
+  const usaCartao = ['Débito', 'Crédito à vista', 'Crédito parcelado'].includes(metodo);
+  const campo = $('campoTaxaVenda');
+  if (campo) campo.classList.toggle('oculto', !usaCartao);
+  if (!usaCartao && $('vendaTaxa')) $('vendaTaxa').value = 0;
+  atualizarMargens();
 }
 
 $('produtoCusto').addEventListener('input', atualizarMargens);
@@ -2191,21 +2415,28 @@ $('produtoVenda').addEventListener('input', atualizarMargens);
 $('vendaCusto').addEventListener('input', atualizarMargens);
 $('vendaValor').addEventListener('input', atualizarMargens);
 $('vendaTaxa').addEventListener('input', atualizarMargens);
+if ($('vendaQuantidade')) $('vendaQuantidade').addEventListener('input', atualizarMargens);
+if ($('vendaParcelas')) $('vendaParcelas').addEventListener('change', atualizarMargens);
 
 function atualizarProdutos() {
   const lista = $('listaProdutos');
+  const pesquisa = ($('pesquisaProduto') ? $('pesquisaProduto').value : '').toLowerCase();
 
   lista.innerHTML = '';
 
-  if (!dados.produtos.length) {
+  const filtrados = dados.produtos.filter(prod =>
+    (prod.nome || '').toLowerCase().includes(pesquisa)
+  );
+
+  if (!filtrados.length) {
     lista.innerHTML =
-      '<tr><td colspan="5" class="vazio">Nenhum produto cadastrado.</td></tr>';
+      '<tr><td colspan="6" class="vazio">Nenhum produto cadastrado.</td></tr>';
 
     atualizarSeletores();
     return;
   }
 
-  dados.produtos.forEach(p => {
+  filtrados.forEach(p => {
     const tr = document.createElement('tr');
 
     tr.innerHTML = `
@@ -2213,6 +2444,7 @@ function atualizarProdutos() {
       <td>${escapar(p.nome)}</td>
       <td>${dinheiro(p.custo)}</td>
       <td>${dinheiro(p.venda)}</td>
+      <td>${p.estoque === null || p.estoque === undefined ? '—' : escapar(String(p.estoque))}</td>
       <td>
         <div class="acoes">
           <button type="button" onclick="editarProduto('${escapar(p.id)}')">Editar</button>
@@ -2233,13 +2465,15 @@ $('formProduto').addEventListener('submit', async event => {
   const id = $('produtoId').value;
   const anterior = dados.produtos.find(p => p.id === id);
 
+  const estoqueDigitado = $('produtoEstoque').value;
   const produto = {
     ...(anterior || {}),
     id: id || gerarId(),
     loja: $('produtoLoja').value,
     nome: $('produtoNome').value.trim(),
     custo: numero($('produtoCusto').value),
-    venda: numero($('produtoVenda').value)
+    venda: numero($('produtoVenda').value),
+    estoque: estoqueDigitado === '' ? null : Math.max(0, Math.floor(Number(estoqueDigitado) || 0))
   };
 
   if (!produto.nome) {
@@ -2276,6 +2510,7 @@ function editarProduto(id) {
   $('produtoNome').value = p.nome || '';
   $('produtoCusto').value = numero(p.custo);
   $('produtoVenda').value = numero(p.venda);
+  $('produtoEstoque').value = p.estoque === null || p.estoque === undefined ? '' : p.estoque;
 
   $('botaoProduto').textContent = 'Salvar alterações';
 
@@ -2356,12 +2591,13 @@ function limparVenda() {
   $('vendaTaxa').value = 0;
   $('vendaStatus').value = 'recebido';
   $('vendaParcelas').value = '1';
+  $('vendaQuantidade').value = 1;
   $('vendaProduto').value = '';
 
   $('botaoVenda').textContent = 'Registrar venda';
 
   atualizarSeletores();
-  atualizarMargens();
+  atualizarCamposTaxaVenda();
 }
 
 function atualizarSeletores() {
@@ -2433,6 +2669,7 @@ $('vendaPagamento').addEventListener('change', () => {
   if ($('vendaPagamento').value === 'Fiado') {
     $('vendaStatus').value = 'pendente';
   }
+  atualizarCamposTaxaVenda();
 });
 
 $('vendaStatus').addEventListener('change', () => {
@@ -2445,10 +2682,14 @@ $('formVenda').addEventListener('submit', async event => {
   event.preventDefault();
 
   const id = $('vendaId').value;
-  const custo = numero($('vendaCusto').value);
-  const valor = numero($('vendaValor').value);
-  const taxaPercentual = numero($('vendaTaxa').value);
+  const quantidade = Math.max(1, Math.floor(Number($('vendaQuantidade').value || 1)) || 1);
+  const custoUnitario = numero($('vendaCusto').value);
+  const valorUnitario = numero($('vendaValor').value);
+  const custo = Math.round(custoUnitario * quantidade * 100) / 100;
+  const valor = Math.round(valorUnitario * quantidade * 100) / 100;
   const pagamentoMetodo = $('vendaPagamento').value;
+  const usaCartao = ['Débito', 'Crédito à vista', 'Crédito parcelado'].includes(pagamentoMetodo);
+  const taxaPercentual = usaCartao ? numero($('vendaTaxa').value) : 0;
 
   if (valor <= 0) {
     alert('Informe um valor de venda maior que zero.');
@@ -2472,9 +2713,13 @@ $('formVenda').addEventListener('submit', async event => {
     !confirm('O preço de venda está abaixo do custo. Deseja continuar?')
   ) return;
 
-  const taxaValor = valor * taxaPercentual / 100;
+  const taxaValor = Math.round(valor * taxaPercentual) / 100;
 
   const produtoId = $('vendaProduto').value;
+  const numeroParcelas = Math.max(1, Math.min(12, Number($('vendaParcelas').value || 1) || 1));
+  const statusVenda = pagamentoMetodo === 'Fiado'
+    ? 'pendente'
+    : $('vendaStatus').value;
 
   const venda = {
     id: id || gerarId(),
@@ -2485,19 +2730,39 @@ $('formVenda').addEventListener('submit', async event => {
     descricao: $('vendaDescricao').value.trim() || 'Venda sem descrição',
     custo,
     valor,
+    quantidade,
     pagamento: pagamentoMetodo,
     taxaPercentual,
     taxaValor,
-    parcelas: Number($('vendaParcelas').value || 1),
-    status: pagamentoMetodo === 'Fiado'
-      ? 'pendente'
-      : $('vendaStatus').value,
+    parcelas: numeroParcelas,
+    status: statusVenda,
+    quitado: statusVenda === 'recebido',
     observacao: $('vendaObservacao').value.trim()
   };
 
   if (!venda.data) {
     alert('Informe a data da venda.');
     return;
+  }
+
+  venda.parcelasDetalhe = gerarCronogramaParcelas(venda);
+
+  // Estoque (v24): na edição, devolve a quantidade antiga antes de
+  // baixar a nova; na venda nova, só baixa. Aviso sem travar se ficar
+  // negativo; produto sem estoque cadastrado não é controlado.
+  const vendaAnterior = id ? dados.vendas.find(v => v.id === id) : null;
+  let produtoAfetado = null;
+  if (vendaAnterior && vendaAnterior.produtoId) {
+    const prodAntigo = dados.produtos.find(prod => prod.id === vendaAnterior.produtoId);
+    if (prodAntigo && prodAntigo.estoque !== null && prodAntigo.estoque !== undefined) {
+      prodAntigo.estoque = Number(prodAntigo.estoque) + (vendaAnterior.quantidade || 1);
+    }
+  }
+  if (produtoId) {
+    produtoAfetado = dados.produtos.find(prod => prod.id === produtoId);
+    if (produtoAfetado && produtoAfetado.estoque !== null && produtoAfetado.estoque !== undefined) {
+      produtoAfetado.estoque = Number(produtoAfetado.estoque) - quantidade;
+    }
   }
 
   if (id) {
@@ -2518,6 +2783,10 @@ $('formVenda').addEventListener('submit', async event => {
   limparVenda();
   atualizarTudo();
 
+  if (produtoAfetado && produtoAfetado.estoque !== null && produtoAfetado.estoque !== undefined && Number(produtoAfetado.estoque) < 0) {
+    alert('Atenção: o estoque de "' + produtoAfetado.nome + '" ficou negativo (' + produtoAfetado.estoque + '). A venda foi registrada.');
+  }
+
   alert('Venda registrada com sucesso!');
 });
 
@@ -2527,26 +2796,50 @@ function atualizarVendas() {
   const filtroMes = $('filtroMesHistorico')
     ? $('filtroMesHistorico').value
     : '';
+  const filtroStatus = $('filtroStatusHistorico') ? $('filtroStatusHistorico').value : 'todas';
+  const pesquisa = ($('pesquisaHistorico') ? $('pesquisaHistorico').value : '').toLowerCase();
 
   lista.innerHTML = '';
 
   const vendas = dados.vendas
     .filter(v => filtro === 'todas' || v.loja === filtro)
     .filter(v => !filtroMes || (v.data || '').slice(0, 7) === filtroMes)
+    .filter(v => filtroStatus === 'todas' || (filtroStatus === 'pendente' ? vendaPendente(v) : !vendaPendente(v)))
+    .filter(v => {
+      if (!pesquisa) return true;
+      const cliente = dados.clientes.find(c => String(c.id) === obterClienteIdRelacionado(v));
+      return (v.descricao || '').toLowerCase().includes(pesquisa) ||
+        (cliente ? (cliente.nome || '').toLowerCase().includes(pesquisa) : false);
+    })
     .slice()
     .sort((a, b) => (b.data || '').localeCompare(a.data || ''));
 
-  // Resumo do mesmo conjunto de vendas exibido na tabela (mês + loja).
-  const resumoMensal = vendas.reduce((resumo, v) => {
-    const valor = numero(v.valor);
-    const custo = numero(v.custo);
-    const taxa = numero(v.taxaValor);
-    resumo.faturamento += valor;
-    resumo.taxas += taxa;
-    resumo.lucro += valor - custo - (vendaPendente(v) ? 0 : taxa);
-    resumo.quantidade += 1;
-    return resumo;
-  }, { faturamento: 0, taxas: 0, lucro: 0, quantidade: 0 });
+  // v24 — resumo em centavos, por parcela: no mês filtrado, somam-se só
+  // as parcelas que vencem naquele mês; sem filtro de mês, somam-se
+  // todas as parcelas (= o total da venda). Taxa só conta em venda
+  // não pendente, para Faturamento − Custos − Taxas = Lucro fechar.
+  // Ex. da auditoria: recebida R$ 1.000/custo 400/taxa 50 + pendente
+  // R$ 500/custo 200/taxa 25 -> Taxas R$ 50, Lucro R$ 850.
+  let fatCent = 0; let cusCent = 0; let taxCent = 0;
+  vendas.forEach(v => {
+    const pendente = vendaPendente(v);
+    if (filtroMes) {
+      const parc = parcelasNoMes(v, filtroMes);
+      fatCent += parc.valorCent;
+      cusCent += parc.custoCent;
+      if (!pendente) taxCent += parc.taxaCent;
+    } else {
+      fatCent += centavos(v.valor);
+      cusCent += centavos(v.custo);
+      if (!pendente) taxCent += centavos(v.taxaValor);
+    }
+  });
+  const resumoMensal = {
+    faturamento: reaisDeCentavos(fatCent),
+    taxas: reaisDeCentavos(taxCent),
+    lucro: reaisDeCentavos(fatCent - cusCent - taxCent),
+    quantidade: vendas.length
+  };
 
   if ($('resumoMesFaturamento')) {
     $('resumoMesFaturamento').textContent = dinheiro(resumoMensal.faturamento);
@@ -2566,21 +2859,24 @@ function atualizarVendas() {
   }
 
   vendas.forEach(v => {
-    const taxa = vendaPendente(v) ? 0 : numero(v.taxaValor);
+    const pendente = vendaPendente(v);
+    const taxa = pendente ? 0 : numero(v.taxaValor);
     const lucro = numero(v.valor) - numero(v.custo) - taxa;
+    const nParcelas = Math.max(1, Number(v.parcelas || 1) || 1);
 
     const tr = document.createElement('tr');
 
     tr.innerHTML = `
       <td>${escapar(formatarData(v.data))}</td>
       <td>${escapar(nomeLoja(v.loja))}</td>
-      <td>${escapar(v.descricao)}</td>
+      <td>${escapar(v.descricao)}${nParcelas > 1 ? '<br><small>' + nParcelas + 'x de ' + dinheiro(numero(v.valor) / nParcelas) + '</small>' : ''}</td>
       <td>${dinheiro(v.valor)}</td>
-      <td>${dinheiro(numero(v.taxaValor))}</td>
+      <td>${dinheiro(taxa)}</td>
       <td>${dinheiro(lucro)}</td>
-      <td>${vendaPendente(v) ? 'A receber' : 'Recebido'}</td>
+      <td>${pendente ? 'A receber' : 'Recebido'}</td>
       <td>
         <div class="acoes">
+          ${pendente ? `<button type="button" onclick="marcarVendaComoPaga('${escapar(v.id)}')">Marcar como pago</button>` : ''}
           <button type="button" onclick="editarVenda('${escapar(v.id)}')">Editar</button>
           <button type="button" class="perigo"
             onclick="excluirVenda('${escapar(v.id)}')">Excluir</button>
@@ -2591,10 +2887,26 @@ function atualizarVendas() {
   });
 }
 
+async function marcarVendaComoPaga(id) {
+  const venda = dados.vendas.find(v => v.id === id);
+  if (!venda || !vendaPendente(venda)) return;
+  if (!confirm('Marcar esta venda como paga (recebida)?\n\n' + (venda.descricao || 'Venda') + ' — ' + dinheiro(venda.valor))) return;
+  venda.quitado = true;
+  venda.status = 'recebido';
+  await salvarDados();
+  atualizarTudo();
+}
+
 $('filtroHistorico').addEventListener('change', atualizarVendas);
 
 if ($('filtroMesHistorico')) {
   $('filtroMesHistorico').addEventListener('change', atualizarVendas);
+}
+if ($('filtroStatusHistorico')) {
+  $('filtroStatusHistorico').addEventListener('change', atualizarVendas);
+}
+if ($('pesquisaHistorico')) {
+  $('pesquisaHistorico').addEventListener('input', atualizarVendas);
 }
 
 function editarVenda(id) {
@@ -2610,8 +2922,10 @@ function editarVenda(id) {
   $('vendaCliente').value = obterClienteIdRelacionado(v) || '';
   $('vendaProduto').value = v.produtoId || '';
   $('vendaDescricao').value = v.descricao || '';
-  $('vendaCusto').value = v.custo;
-  $('vendaValor').value = v.valor;
+  const qtdEdicao = Math.max(1, Number(v.quantidade || 1) || 1);
+  $('vendaQuantidade').value = qtdEdicao;
+  $('vendaCusto').value = Math.round(numero(v.custo) / qtdEdicao * 100) / 100;
+  $('vendaValor').value = Math.round(numero(v.valor) / qtdEdicao * 100) / 100;
   $('vendaPagamento').value = v.pagamento || 'Dinheiro';
   $('vendaTaxa').value = v.taxaPercentual || 0;
   $('vendaParcelas').value = String(v.parcelas || 1);
@@ -2624,7 +2938,7 @@ function editarVenda(id) {
     $('vendaStatus').value = 'pendente';
   }
 
-  atualizarMargens();
+  atualizarCamposTaxaVenda();
 
   abrirSecao('vendas', document.querySelectorAll('nav button')[3]);
 
@@ -2632,9 +2946,31 @@ function editarVenda(id) {
 }
 
 async function excluirVenda(id) {
-  if (!confirm(
-    'Deseja excluir esta venda? Os pagamentos registrados serão mantidos.'
-  )) return;
+  const venda = dados.vendas.find(v => v.id === id);
+  if (!venda) return;
+  // v24: pagamentos vinculados (por vendaId ou pela alocação) nunca
+  // ficam órfãos. Ou saem junto com a venda, ou a exclusão é cancelada.
+  const resumoPorCliente = obterClienteIdRelacionado(venda)
+    ? calcularAlocacoes(obterClienteIdRelacionado(venda))
+    : null;
+  const idsAlocados = new Set(resumoPorCliente ? resumoPorCliente.alocacoes.filter(a => String(a.vendaId) === String(id)).map(a => a.pagamentoId) : []);
+  const pagamentosVinculados = dados.pagamentos.filter(p =>
+    String(p.vendaId || '') === String(id) || idsAlocados.has(String(p.id))
+  );
+  if (pagamentosVinculados.length) {
+    const confirmar = confirm(
+      'Excluir esta venda?\n\n' +
+      (venda.descricao || 'Venda') + ' — ' + dinheiro(venda.valor) + '\n\n' +
+      'Ela tem ' + pagamentosVinculados.length + ' pagamento(s) vinculado(s).\n' +
+      'OK: excluir a venda E os pagamentos vinculados.\n' +
+      'Cancelar: não excluir nada (os pagamentos não ficam órfãos).'
+    );
+    if (!confirmar) return;
+    const ids = new Set(pagamentosVinculados.map(p => String(p.id)));
+    dados.pagamentos = dados.pagamentos.filter(p => !ids.has(String(p.id)));
+  } else if (!confirm('Deseja excluir esta venda?')) {
+    return;
+  }
 
   dados.vendas = dados.vendas.filter(v => v.id !== id);
 
@@ -2741,21 +3077,22 @@ $('lojaRanking').addEventListener('change', atualizarRanking);
 function criarResumoLoja(loja) {
   const vendas = dados.vendas.filter(v => v.loja === loja);
 
-  const faturamento = vendas.reduce((s, v) => s + numero(v.valor), 0);
-  const custos = vendas.reduce((s, v) => s + numero(v.custo), 0);
+  // v24: somas em centavos inteiros (o resto do app já usa centavos na
+  // alocação de dívidas). Faturamento/custos somam todas as parcelas
+  // (= total da venda); taxas só de vendas não pendentes, como antes.
+  const faturamentoCent = vendas.reduce((t, v) => t + centavos(v.valor), 0);
+  const custosCent = vendas.reduce((t, v) => t + centavos(v.custo), 0);
 
-  let taxas = 0;
-  let recebido = 0;
-  let aReceber = 0;
+  let taxasCent = 0;
+  let recebidoCent = 0;
+  let aReceberCent = 0;
 
   vendas.forEach(v => {
     if (!vendaPendente(v)) {
-      const taxa = numero(v.taxaValor);
-
-      taxas += taxa;
-      recebido += numero(v.valor) - taxa;
+      taxasCent += centavos(v.taxaValor);
+      recebidoCent += centavos(v.valor) - centavos(v.taxaValor);
     } else {
-      aReceber += numero(v.valor);
+      aReceberCent += centavos(v.valor);
     }
   });
 
@@ -2770,27 +3107,27 @@ function criarResumoLoja(loja) {
     calculo.alocacoes.forEach(a => {
       if (a.loja !== loja) return;
 
-      aReceber -= a.valor;
-      recebido += a.liquido;
-      taxas += a.taxa;
+      aReceberCent -= centavos(a.valor);
+      recebidoCent += centavos(a.liquido);
+      taxasCent += centavos(a.taxa);
     });
   });
 
-  aReceber = Math.max(0, aReceber);
+  aReceberCent = Math.max(0, aReceberCent);
 
-  const lucro = faturamento - custos - taxas;
+  const lucroCent = faturamentoCent - custosCent - taxasCent;
 
   const clientes = new Set(
     vendas.map(v => obterClienteIdRelacionado(v)).filter(Boolean)
   );
 
   return {
-    faturamento,
-    custos,
-    taxas,
-    lucro,
-    recebido,
-    aReceber,
+    faturamento: reaisDeCentavos(faturamentoCent),
+    custos: reaisDeCentavos(custosCent),
+    taxas: reaisDeCentavos(taxasCent),
+    lucro: reaisDeCentavos(lucroCent),
+    recebido: reaisDeCentavos(recebidoCent),
+    aReceber: reaisDeCentavos(aReceberCent),
     quantidadeVendas: vendas.length,
     quantidadeClientes: clientes.size
   };
@@ -2822,7 +3159,12 @@ function atualizarPainel() {
     recebido: roupas.recebido + joias.recebido,
     aReceber: roupas.aReceber + joias.aReceber,
     quantidadeVendas: roupas.quantidadeVendas + joias.quantidadeVendas,
-    quantidadeClientes: dados.clientes.length
+    // v24: mesma definição dos painéis por loja — clientes com pelo
+    // menos uma venda (antes era todos os cadastrados, e Roupas +
+    // Joias não batiam com o Total).
+    quantidadeClientes: new Set([
+      ...dados.vendas.map(v => obterClienteIdRelacionado(v)).filter(Boolean)
+    ]).size
   };
 
   $('totalFaturamento').textContent = dinheiro(total.faturamento);
@@ -2866,6 +3208,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('botaoSairNuvem').addEventListener('click', sairNuvem);
 
   iniciarSupabase();
+
+  try {
+    const ultimoEmail = localStorage.getItem('ds-fashion-last-email');
+    if (ultimoEmail && $('emailNuvem') && !$('emailNuvem').value) {
+      $('emailNuvem').value = ultimoEmail;
+    }
+  } catch (e) {}
 
   $('botaoAcesso').disabled = true;
   $('botaoAcesso').textContent = 'Verificando cadastro...';
