@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#24152f">
+<meta name="theme-color" content="#f2f2f7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DS Fashion">
 <link rel="apple-touch-icon" href="./icon-192.png">
@@ -12,71 +12,102 @@
 <link rel="manifest" href="./manifest.json">
 
 <style>
-*{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:#f6f3f7;color:#29212e}
-header{background:#24152f;color:white;padding:22px 15px;text-align:center}
-header h1{margin:0 0 6px;font-size:25px}
-header p{margin:0;color:#e3d5eb}
-main{max-width:1050px;margin:auto;padding:14px}
-.card{background:white;padding:17px;border-radius:14px;margin-bottom:14px;box-shadow:0 2px 9px #0000000c}
-h2{color:#492d59;margin-top:0;font-size:21px}
-h3{color:#492d59}
-label{display:block;font-size:14px;font-weight:bold;margin-top:9px}
-input,select,textarea{width:100%;padding:12px;border:1px solid #d9cedf;border-radius:9px;font-size:16px;margin:6px 0 10px;background:white;color:#29212e}
-button{border:0;border-radius:9px;padding:12px 15px;background:#492d59;color:white;font-weight:bold;font-size:14px;cursor:pointer}
-button.secundario{background:#e9e0ed;color:#392344}
-button.perigo{background:#a83245}
-button:disabled{opacity:.5}
-.acesso{max-width:420px;margin:35px auto}
-.acesso button{width:100%}
+:root{
+ --bg:#f2f2f7; --card:#ffffff; --texto:#1c1c1e; --cinza:#8e8e93; --linha:#e5e5ea;
+ --roxo:#7b2d8b; --roxo-claro:#f3e8f7; --verde:#248a3d; --vermelho:#d70015;
+ --raio:20px; --sombra:0 1px 3px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.05);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--texto);-webkit-font-smoothing:antialiased}
+header{background:rgba(242,242,247,.85);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);padding:calc(18px + env(safe-area-inset-top)) 20px 8px;text-align:left;max-width:1050px;margin:auto}
+header h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.5px}
+header p{margin:2px 0 0;color:var(--cinza);font-size:15px}
+main{max-width:1050px;margin:auto;padding:10px 16px calc(96px + env(safe-area-inset-bottom))}
+.card{background:var(--card);padding:20px;border-radius:var(--raio);margin-bottom:16px;box-shadow:var(--sombra)}
+h2{margin:0 0 6px;font-size:22px;font-weight:700;letter-spacing:-.3px}
+h3{font-size:17px;font-weight:700;margin:18px 0 10px}
+label{display:block;font-size:13px;font-weight:600;color:var(--cinza);text-transform:uppercase;letter-spacing:.4px;margin-top:14px}
+input,select,textarea{width:100%;padding:13px 14px;border:0;border-radius:12px;font-size:16px;margin:6px 0 4px;background:#f2f2f7;color:var(--texto);font-family:inherit;appearance:none;-webkit-appearance:none}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--roxo);outline-offset:-2px;background:#fff}
+button{border:0;border-radius:999px;padding:13px 20px;background:var(--roxo);color:#fff;font-weight:600;font-size:15px;cursor:pointer;font-family:inherit;min-height:48px;transition:opacity .15s,transform .1s}
+button:active{opacity:.75;transform:scale(.98)}
+button.secundario{background:var(--roxo-claro);color:var(--roxo)}
+button.perigo{background:#ffe9eb;color:var(--vermelho)}
+button:disabled{opacity:.4}
+.acesso{max-width:420px;margin:24px auto}
+.acesso button{width:100%;margin-top:10px}
 .oculto{display:none!important}
-nav{display:flex;overflow-x:auto;gap:7px;padding:8px 0 15px}
-nav button{white-space:nowrap;background:#e9e0ed;color:#392344}
-nav button.ativo{background:#492d59;color:white}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:space-around;gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(255,255,255,.88);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--linha)}
+nav button{flex:1;background:transparent;color:var(--cinza);font-size:11px;font-weight:600;padding:8px 2px;border-radius:12px;min-height:44px;white-space:nowrap}
+nav button.ativo{background:var(--roxo-claro);color:var(--roxo)}
 .secao{display:none}
-.secao.ativa{display:block}
-.grid,.filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.metricas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.metrica{background:#f7f3f9;border-radius:11px;padding:13px}
-.metrica small{display:block;color:#716779;margin-bottom:7px}
-.metrica strong{font-size:19px;color:#392344;overflow-wrap:anywhere}
-.lucro strong{color:#16834b}
-.listas{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13px;min-width:560px}
-th,td{text-align:left;padding:10px 7px;border-bottom:1px solid #eee6f1}
-th{color:#492d59;background:#faf8fb}
+.secao.ativa{display:block;animation:entra .25s ease}
+@keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.grid,.filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.metricas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.metrica{background:#f9f9fb;border-radius:16px;padding:14px}
+.metrica small{display:block;color:var(--cinza);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px}
+.metrica strong{font-size:20px;font-weight:700;overflow-wrap:anywhere}
+.lucro strong{color:var(--verde)}
+.listas{overflow-x:auto;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th,td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--linha)}
+th{color:var(--cinza);font-size:12px;text-transform:uppercase;letter-spacing:.4px;font-weight:600}
+tbody tr:last-child td{border-bottom:0}
 .acoes{display:flex;gap:6px;flex-wrap:wrap}
-.acoes button{padding:8px 10px;font-size:12px}
-.aviso{font-size:12px;color:#716779;line-height:1.5}
-#mensagem{font-size:14px;color:#a83245;margin:10px 0}
-.resultado{background:#f4eef7;border-radius:10px;padding:12px;margin:10px 0}
-.linha{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #eee}
-.vazio{padding:15px;text-align:center;color:#716779}
+.acoes button{padding:7px 12px;font-size:13px;min-height:36px}
+.aviso{font-size:13px;color:var(--cinza);line-height:1.55}
+#mensagem{font-size:14px;color:var(--vermelho);margin:10px 0}
+.resultado{background:#f9f9fb;border-radius:16px;padding:14px 16px;margin:14px 0}
+.linha{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--linha)}
+.linha:last-child{border-bottom:0}
+.vazio{padding:18px;text-align:center;color:var(--cinza)}
 .seletor-loja{display:flex;gap:8px;flex-wrap:wrap}
-.painel-loja{border:1px solid #e7dfea;border-radius:12px;padding:14px;margin:14px 0}
+.painel-loja{border:0;background:#fbfbfd;border-radius:var(--raio);padding:18px;margin:16px 0}
 .painel-loja h3{margin-top:0}
-.detalhe-cliente{background:#faf8fb;border:1px solid #e7dfea;border-radius:12px;padding:14px;margin-top:16px}
-.painel-nuvem{border:1px solid #e7dfea;border-radius:12px;padding:14px;margin-top:18px}
+.painel-loja .metrica{background:#fff}
+.detalhe-cliente{background:#fbfbfd;border-radius:var(--raio);padding:18px;margin-top:16px}
+.painel-nuvem{border:0;background:#f9f9fb;border-radius:16px;padding:16px;margin-top:18px}
 .painel-nuvem h3{margin-top:0}
-#statusNuvem{font-size:13px;line-height:1.5;margin:10px 0;color:#716779}
-#painelComprasCliente{background:white;border-radius:10px;padding:12px;margin:14px 0}
+#statusNuvem{font-size:13px;line-height:1.5;margin:10px 0;color:var(--cinza)}
+#painelComprasCliente{background:#fff;border-radius:16px;padding:14px;margin:14px 0}
 #painelComprasCliente h3{margin-top:0}
-#painelBackup{margin:12px;padding:14px;border-radius:12px;background:#f1edf5;color:#24152f}
+#painelBackup{margin:12px;padding:14px;border-radius:16px;background:var(--roxo-claro);color:var(--texto)}
+
+.banner{background:linear-gradient(135deg,#7b2d8b,#9b4dca);color:#fff;border-radius:24px;padding:26px 22px;margin-bottom:16px;box-shadow:0 10px 28px rgba(123,45,139,.35)}
+.banner h2{color:#fff;font-size:28px;margin:0 0 4px}
+.banner p{margin:0;color:#f0ddf7;font-size:15px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:20px}
+.stat{border-radius:18px;padding:14px 12px}
+.stat small{display:block;font-size:12px;font-weight:600;margin-bottom:6px}
+.stat strong{font-size:17px;overflow-wrap:anywhere}
+.stat.verde{background:#e2f6e9;color:#14532d}.stat.amarelo{background:#fdf0d5;color:#7a4d00}.stat.lilas{background:#ece7fb;color:#3b2a7a}
+.titulo-rapido{font-size:20px;font-weight:800;margin:4px 0 14px}
+.rapido{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.tile{background:#fff;border:0;border-radius:22px;padding:26px 14px 20px;text-align:center;box-shadow:var(--sombra);color:var(--texto);min-height:0}
+.tile .icone{display:flex;align-items:center;justify-content:center;width:64px;height:64px;margin:0 auto 12px;border-radius:50%;font-size:28px}
+.tile strong{display:block;font-size:17px}
+.tile span{color:var(--cinza);font-size:13px;font-weight:500}
+.ic-verde{background:#e2f6e9}.ic-roxo{background:#ece7fb}.ic-laranja{background:#fdf0d5}.ic-rosa{background:#fde4ef}.ic-azul{background:#e0eefc}
+nav button{font-size:10px}
 @media(min-width:650px){
  .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
  .metricas{grid-template-columns:repeat(4,minmax(0,1fr))}
+ nav{left:50%;right:auto;transform:translateX(-50%);bottom:16px;border:1px solid var(--linha);border-radius:999px;padding:6px;box-shadow:var(--sombra);width:min(640px,94vw)}
+ nav button{border-radius:999px}
 }
 @media(max-width:520px){
  .filtros{grid-template-columns:1fr}
+ header h1{font-size:28px}
+ .card{padding:18px}
 }
 @media print{
  header,nav,form,#painelBackup,.card section .acoes,button{display:none!important}
  body{background:white}
+ main{padding:0}
  .card{box-shadow:none}
  #historico{display:block!important}
 }
-/* v24: botões com altura mínima confortável no celular */
-button{min-height:44px}
 </style>
 </head>
 
@@ -124,14 +155,36 @@ button{min-height:44px}
 
 <div id="aplicativo" class="oculto">
 <nav>
-<button class="ativo" onclick="abrirSecao('geral',this)">Painel geral</button>
+<button class="ativo" onclick="abrirSecao('inicio',this)">Início</button>
+<button onclick="abrirSecao('geral',this)">Painel</button>
 <button onclick="abrirSecao('clientes',this)">Clientes</button>
 <button onclick="abrirSecao('produtos',this)">Produtos</button>
-<button onclick="abrirSecao('vendas',this)">Lançar vendas</button>
+<button onclick="abrirSecao('vendas',this)">Vendas</button>
 <button onclick="abrirSecao('historico',this)">Histórico</button>
 </nav>
 
-<section id="geral" class="card secao ativa">
+<section id="inicio" class="secao ativa">
+<div class="banner">
+<h2>DS Fashion</h2>
+<p>Gerencie suas lojas com facilidade</p>
+</div>
+<div class="stats">
+<div class="stat verde"><small>Faturamento</small><strong id="homeFaturamento">R$ 0,00</strong></div>
+<div class="stat amarelo"><small>A receber</small><strong id="homeAReceber">R$ 0,00</strong></div>
+<div class="stat lilas"><small>Lucro real</small><strong id="homeLucro">R$ 0,00</strong></div>
+</div>
+<h3 class="titulo-rapido">Acesso Rápido</h3>
+<div class="rapido">
+<button type="button" class="tile" onclick="irPara('geral',1)"><span class="icone ic-verde">👗</span><strong>Loja de Roupas</strong><span>Ver painel</span></button>
+<button type="button" class="tile" onclick="irPara('geral',1)"><span class="icone ic-roxo">💎</span><strong>Loja de Joias</strong><span>Ver painel</span></button>
+<button type="button" class="tile" onclick="irPara('clientes',2)"><span class="icone ic-roxo">👥</span><strong>Clientes</strong><span>Cadastros</span></button>
+<button type="button" class="tile" onclick="irPara('produtos',3)"><span class="icone ic-azul">📦</span><strong>Produtos</strong><span>Estoque</span></button>
+<button type="button" class="tile" onclick="irPara('vendas',4)"><span class="icone ic-verde">🛒</span><strong>Lançar vendas</strong><span>Nova venda</span></button>
+<button type="button" class="tile" onclick="irPara('historico',5)"><span class="icone ic-rosa">📊</span><strong>Histórico</strong><span>Vendas e resumo</span></button>
+</div>
+</section>
+
+<section id="geral" class="card secao">
 <h2>Painéis gerais</h2>
 <p class="aviso">Acompanhe cada loja separadamente e também o resultado consolidado.</p>
 
@@ -499,7 +552,22 @@ button{min-height:44px}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=24"></script>
+<script src="./app.js?v=26"></script>
+<script>
+function irPara(id, indice) {
+  abrirSecao(id, document.querySelectorAll('nav button')[indice]);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function atualizarInicio() {
+  const pares = [['totalFaturamento','homeFaturamento'],['totalAReceber','homeAReceber'],['totalLucro','homeLucro']];
+  pares.forEach(([origem, destino]) => {
+    const o = document.getElementById(origem), d = document.getElementById(destino);
+    if (o && d && d.textContent !== o.textContent) d.textContent = o.textContent;
+  });
+}
+setInterval(atualizarInicio, 800);
+</script>
+
 
 <script>
 if ('serviceWorker' in navigator) {
