@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'ds-fashion-v24';
+const CACHE = 'ds-fashion-v26';
 const FILES = [
   './',
   './index.html',
