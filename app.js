@@ -1254,6 +1254,73 @@ async function sincronizarESair() {
   }
 }
 
+
+/*
+  Envio forçado: os dados DESTE aparelho substituem os da nuvem.
+  Usar somente no aparelho que tem os dados verdadeiros, quando a
+  sincronização está pausada por conflito de versão.
+*/
+async function enviarForcadoNuvem() {
+  if (!supabaseClient || !chaveCriptografia || !metadadosSenha) {
+    alert('Entre na conta da nuvem e desbloqueie o aplicativo antes de enviar.');
+    return;
+  }
+
+  const confirmar = confirm(
+    'Enviar os dados DESTE aparelho para a nuvem, substituindo os que estão lá?\n\n' +
+    'Use somente no aparelho que tem os dados verdadeiros das lojas.'
+  );
+  if (!confirmar) return;
+
+  const botao = $('botaoEnviarForcadoNuvem');
+  const status = $('statusSaidaNuvem');
+  if (botao) { botao.disabled = true; botao.textContent = 'Enviando...'; }
+
+  try {
+    await salvamentoEmAndamento.catch(() => {});
+    await salvarLocalSemNuvem();
+
+    const { data: sessaoData, error: erroSessao } =
+      await supabaseClient.auth.getSession();
+    if (erroSessao) throw erroSessao;
+    const sessao = sessaoData.session;
+    if (!sessao) throw new Error('Entre na conta da nuvem antes de enviar.');
+
+    const registro = localStorage.getItem(CHAVE_DADOS);
+    if (!registro) throw new Error('Não há dados salvos neste aparelho para enviar.');
+
+    const payload = {
+      user_id: sessao.user.id,
+      password_metadata: metadadosSenha,
+      encrypted_data: registro,
+      updated_at: new Date().toISOString()
+    };
+
+    const { data, error } = await supabaseClient
+      .from(TABELA_NUVEM)
+      .upsert(payload, { onConflict: 'user_id' })
+      .select('updated_at')
+      .single();
+    if (error) throw error;
+
+    conflitoNuvem = false;
+    alteracoesLocaisPendentes = false;
+    envioNuvemPendente = false;
+    salvarRevisaoNuvem(sessao.user.id, data.updated_at);
+    salvarPendenciaNuvem(sessao.user.id, false);
+    mostrarStatusNuvem('Dados deste aparelho enviados para a nuvem em ' + new Date().toLocaleString('pt-BR'));
+    if (status) status.textContent = 'Dados enviados para a nuvem com sucesso.';
+    alert('Dados deste aparelho enviados para a nuvem com sucesso!\n\nAgora os outros aparelhos podem carregar esta versão.');
+  } catch (erro) {
+    console.error('Falha no envio forçado:', erro);
+    const mensagem = erro && erro.message ? erro.message : 'Erro desconhecido ao enviar.';
+    if (status) status.textContent = 'Falha ao enviar. Seus dados continuam salvos neste aparelho.';
+    alert('Não foi possível enviar para a nuvem.\n\n' + mensagem + '\n\nSeus dados locais foram preservados.');
+  } finally {
+    if (botao) { botao.disabled = false; botao.textContent = 'Enviar dados deste aparelho para a nuvem'; }
+  }
+}
+
 /* =========================================
    BACKUP
 ========================================= */
@@ -1279,6 +1346,13 @@ function criarPainelBackup() {
       Sair e sincronizar com a nuvem
     </button>
 
+    <button type="button" id="botaoEnviarForcadoNuvem"
+      style="display:block;width:100%;margin-top:10px;padding:12px;
+      border:0;border-radius:999px;background:#f3e8f7;color:#7b2d8b;
+      font-weight:bold;font-size:14px;">
+      Enviar dados deste aparelho para a nuvem
+    </button>
+
     <p id="statusSaidaNuvem"
       style="font-size:13px;margin:8px 0 0;text-align:center;color:#716779;">
     </p>
@@ -1296,6 +1370,11 @@ function criarPainelBackup() {
   $('botaoSairSincronizando').addEventListener(
     'click',
     sincronizarESair
+  );
+
+  $('botaoEnviarForcadoNuvem').addEventListener(
+    'click',
+    enviarForcadoNuvem
   );
 }
 
@@ -1492,6 +1571,58 @@ function abrirSecao(id, botao) {
   if (botao) botao.classList.add('ativo');
 }
 
+
+/*
+  Ganho real do mês (mês atual):
+  - Vendas recebidas (cartão/dinheiro/Pix): só a parcela que vence
+    neste mês conta. Recebido = valor da parcela; ganho = valor da
+    parcela menos custo e taxa rateados da parcela.
+  - Fiado: conta o pagamento recebido neste mês; o ganho é a parte
+    proporcional do lucro da venda, menos a taxa do pagamento.
+  Assim, uma venda parcelada não entra inteira num mês só.
+*/
+function atualizarGanhoMes() {
+  const elRecebido = $('homeRecebidoMes');
+  const elGanho = $('homeGanhoMes');
+  if (!elRecebido || !elGanho) return;
+
+  const mesAtual = dataHoje().slice(0, 7);
+  let recebidoCent = 0;
+  let ganhoCent = 0;
+
+  dados.vendas.forEach(v => {
+    const forma = normalizarTextoFinanceiro(v.pagamento || v.formaPagamento || '');
+    if (forma === 'fiado') return; // fiado entra pelos pagamentos
+    if (vendaPendente(v)) return;
+    const parc = parcelasNoMes(v, mesAtual);
+    recebidoCent += parc.valorCent;
+    ganhoCent += parc.valorCent - parc.custoCent - parc.taxaCent;
+  });
+
+  const dataPagamento = new Map();
+  dados.pagamentos.forEach(pg => dataPagamento.set(String(pg.id), String(pg.data || '')));
+  const clientesComPagamento = [...new Set(
+    dados.pagamentos.map(pg => obterClienteIdRelacionado(pg)).filter(Boolean)
+  )];
+  clientesComPagamento.forEach(clienteId => {
+    calcularAlocacoes(clienteId).alocacoes.forEach(aloc => {
+      if ((dataPagamento.get(String(aloc.pagamentoId)) || '').slice(0, 7) !== mesAtual) return;
+      const venda = dados.vendas.find(v => String(v.id) === String(aloc.vendaId));
+      const aplicadoCent = centavos(aloc.valor);
+      const taxaCent = centavos(aloc.taxa);
+      let custoCent = 0;
+      if (venda && centavos(venda.valor) > 0) {
+        custoCent = Math.round(aplicadoCent * centavos(venda.custo) / centavos(venda.valor));
+      }
+      recebidoCent += aplicadoCent;
+      ganhoCent += aplicadoCent - custoCent - taxaCent;
+    });
+  });
+
+  elRecebido.textContent = dinheiro(reaisDeCentavos(recebidoCent));
+  elGanho.textContent = dinheiro(reaisDeCentavos(ganhoCent));
+}
+
 function atualizarTudo() {
   atualizarClientes();
   atualizarProdutos();
@@ -1500,6 +1631,7 @@ function atualizarTudo() {
   atualizarSeletores();
   atualizarMargens();
   atualizarRanking();
+  atualizarGanhoMes();
 
   if (clienteDetalhadoId) atualizarDetalheCliente();
 }
