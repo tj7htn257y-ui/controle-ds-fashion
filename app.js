@@ -14,8 +14,6 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 let supabaseClient = null;
-let chaveCriptografia = null;
-let senhaAplicativoAtual = '';
 let metadadosSenha = null;
 let clienteDetalhadoId = null;
 let salvamentoEmAndamento = Promise.resolve();
@@ -28,6 +26,8 @@ let alteracoesLocaisPendentes = false;
 let conflitoNuvem = false;
 let canalRealtimeNuvem = null;
 let usuarioNuvemId = null;
+let aplicativoAberto = false; // v31: aberto após login na nuvem (sem senha do app)
+let migracaoPendente = null; // v31: migração única da senha antiga
 
 function chaveRevisaoNuvem(userId) {
   return 'ds-fashion-cloud-revision:' + String(userId || '');
@@ -93,6 +93,72 @@ function limparConflitoNuvem() {
   if ($('botaoAtualizarNuvem')) {
     $('botaoAtualizarNuvem').classList.add('oculto');
   }
+}
+
+
+/* =========================================
+   v31 — REGISTRO SIMPLES (SEM SENHA DO APP)
+   O acesso é só e-mail + senha da conta (nuvem). Os dados ficam
+   guardados em formato simples (plain), local e na nuvem, na mesma
+   tabela/colunas: password_metadata = {plain:true, versao:31} e
+   encrypted_data = JSON do registro simples abaixo.
+========================================= */
+
+const META_SIMPLES = { plain: true, versao: 31 };
+
+function normalizarObjetoDados(obj) {
+  const o = obj && typeof obj === 'object' ? obj : {};
+  return {
+    clientes: Array.isArray(o.clientes) ? o.clientes : [],
+    produtos: Array.isArray(o.produtos) ? o.produtos : [],
+    vendas: Array.isArray(o.vendas) ? o.vendas : [],
+    pagamentos: Array.isArray(o.pagamentos) ? o.pagamentos : []
+  };
+}
+
+function criarRegistroSimples(dadosObj) {
+  return JSON.stringify({
+    plain: true,
+    versao: 31,
+    dados: normalizarObjetoDados(dadosObj)
+  });
+}
+
+function lerRegistroSimples(registro) {
+  try {
+    const item = typeof registro === 'string' ? JSON.parse(registro) : registro;
+    if (!item || item.plain !== true || !item.dados) return null;
+    return normalizarObjetoDados(item.dados);
+  } catch (e) {
+    return null;
+  }
+}
+
+function registroEhSimples(registro) {
+  return lerRegistroSimples(registro) !== null;
+}
+
+function registroEhCriptografado(registro) {
+  try {
+    const item = typeof registro === 'string' ? JSON.parse(registro) : registro;
+    return !!(item && Array.isArray(item.iv) && Array.isArray(item.dados));
+  } catch (e) {
+    return false;
+  }
+}
+
+function metaEhSimples(meta) {
+  const m = typeof meta === 'string' ? safeParseJSON(meta) : meta;
+  return !!(m && m.plain === true);
+}
+
+function metaEhCriptografada(meta) {
+  const m = typeof meta === 'string' ? safeParseJSON(meta) : meta;
+  return !!(m && m.salt && m.iv && m.teste);
+}
+
+function safeParseJSON(texto) {
+  try { return JSON.parse(texto); } catch (e) { return null; }
 }
 
 let dados = {
@@ -254,6 +320,14 @@ function atualizarBotoesNuvem() {
       $('botaoEntrarNuvem').classList.toggle('oculto', conectado);
     }
 
+    if ($('botaoEsqueciSenha')) {
+      $('botaoEsqueciSenha').classList.toggle('oculto', conectado);
+    }
+
+    if ($('botaoContinuarConectado')) {
+      $('botaoContinuarConectado').classList.toggle('oculto', !conectado || aplicativoAberto);
+    }
+
     if ($('botaoSairNuvem')) {
       $('botaoSairNuvem').classList.toggle('oculto', !conectado);
     }
@@ -264,7 +338,7 @@ function atualizarBotoesNuvem() {
       );
     } else {
       mostrarStatusNuvem(
-        'Sem conexão autenticada. Toque em “Entrar na nuvem” para sincronizar.'
+        'Entre com seu e-mail e sua senha para acessar o aplicativo.'
       );
     }
   });
@@ -312,7 +386,7 @@ function iniciarRealtimeNuvem(userId) {
 }
 
 async function carregarVersaoAtualNuvem() {
-  if (!supabaseClient || !chaveCriptografia) return;
+  if (!supabaseClient || !aplicativoAberto) return;
 
   const confirmar = confirm(
     'O aparelho possui alterações locais que podem não estar na nuvem.\n\n' +
@@ -345,12 +419,17 @@ function iniciarSupabase() {
   supabaseClient.auth.onAuthStateChange((evento) => {
     atualizarBotoesNuvem();
 
+    if (evento === 'PASSWORD_RECOVERY') {
+      definirNovaSenhaConta();
+      return;
+    }
+
     if (evento === 'SIGNED_IN') {
       supabaseClient.auth.getSession().then(({ data }) => {
         const userId = data && data.session ? data.session.user.id : null;
         if (userId) iniciarRealtimeNuvem(userId);
       });
-      if (chaveCriptografia) setTimeout(() => sincronizarComNuvem(), 0);
+      if (aplicativoAberto) setTimeout(() => sincronizarComNuvem(), 0);
     }
 
     if (evento === 'SIGNED_OUT') {
@@ -359,26 +438,27 @@ function iniciarSupabase() {
       usuarioNuvemId = null;
       revisaoNuvem = null;
       limparConflitoNuvem();
-      mostrarStatusNuvem('Conta da nuvem desconectada.');
+      mostrarStatusNuvem('Conta desconectada. Entre com e-mail e senha.');
     }
   });
 
   atualizarBotoesNuvem();
+}
 
-  supabaseClient.auth.getSession().then(({ data, error }) => {
-    if (error) {
-      mostrarStatusNuvem('Não foi possível verificar a conta.');
-      return;
-    }
-
-    if (data.session) {
-      carregarRevisaoNuvem(data.session.user.id);
-      iniciarRealtimeNuvem(data.session.user.id);
-      mostrarStatusNuvem('Conta conectada. Verificando sincronização...');
-
-      if (chaveCriptografia) sincronizarComNuvem();
-    }
-  });
+async function definirNovaSenhaConta() {
+  const nova = prompt('Digite a nova senha da sua conta (pelo menos 6 caracteres):');
+  if (!nova) return;
+  if (nova.length < 6) {
+    alert('A senha precisa ter pelo menos 6 caracteres.');
+    return;
+  }
+  const { error } = await supabaseClient.auth.updateUser({ password: nova });
+  if (error) {
+    alert('Não foi possível trocar a senha: ' + error.message);
+    return;
+  }
+  alert('Senha trocada com sucesso! Você já está conectado.');
+  await aposLoginNuvem();
 }
 
 async function criarContaNuvem() {
@@ -409,19 +489,19 @@ async function criarContaNuvem() {
     return;
   }
 
+  $('senhaNuvem').value = '';
+
   if (data.session) {
     mostrarStatusNuvem('Conta criada e conectada com sucesso.');
-
-    if (chaveCriptografia) await sincronizarComNuvem();
+    atualizarBotoesNuvem();
+    await aposLoginNuvem();
   } else {
     mostrarStatusNuvem(
-      'Conta criada. Verifique seu e-mail para confirmar o cadastro.'
+      'Conta criada. Verifique seu e-mail para confirmar o cadastro e depois entre com e-mail e senha.'
     );
-
-    alert('Confira seu e-mail para confirmar a conta Supabase.');
+    alert('Confira seu e-mail para confirmar a conta e depois entre com e-mail e senha.');
+    atualizarBotoesNuvem();
   }
-
-  atualizarBotoesNuvem();
 }
 
 async function entrarNuvem() {
@@ -435,11 +515,11 @@ async function entrarNuvem() {
   try { localStorage.setItem('ds-fashion-last-email', email); } catch (e) {}
 
   if (!email || !senha) {
-    alert('Informe o e-mail e a senha da nuvem.');
+    alert('Informe o e-mail e a senha da sua conta.');
     return;
   }
 
-  mostrarStatusNuvem('Conectando à nuvem...');
+  mostrarStatusNuvem('Entrando...');
 
   const { error } = await supabaseClient.auth.signInWithPassword({
     email,
@@ -453,26 +533,42 @@ async function entrarNuvem() {
   }
 
   $('senhaNuvem').value = '';
-
   atualizarBotoesNuvem();
-  mostrarStatusNuvem('Conta conectada.');
+  await aposLoginNuvem();
+}
 
-  try {
-    await prepararAcessoNuvem();
-    atualizarTelaAcesso();
-  } catch (erro) {
-    mostrarStatusNuvem('Não foi possível verificar os dados da nuvem: ' + erro.message);
-    alert('A conta foi conectada, mas não foi possível verificar o cadastro remoto. Não crie uma nova senha ainda. Tente novamente.');
+async function esqueciMinhaSenha() {
+  if (!supabaseClient) {
+    alert('A conexão com o Supabase não foi inicializada.');
     return;
   }
 
-  if (chaveCriptografia) await sincronizarComNuvem();
+  const email = $('emailNuvem').value.trim();
+  if (!email) {
+    alert('Digite seu e-mail no campo acima e toque em "Esqueci minha senha" de novo.');
+    return;
+  }
+
+  mostrarStatusNuvem('Enviando e-mail de recuperação...');
+
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.href.split('#')[0]
+  });
+
+  if (error) {
+    mostrarStatusNuvem(error.message);
+    alert('Não foi possível enviar o e-mail de recuperação: ' + error.message);
+    return;
+  }
+
+  mostrarStatusNuvem('E-mail de recuperação enviado. Confira sua caixa de entrada.');
+  alert('Enviamos um e-mail para ' + email + ' com o link para criar uma nova senha.');
 }
 
 async function sairNuvem() {
   if (!supabaseClient) return;
 
-  if (!confirm('Deseja desconectar a conta da nuvem?')) return;
+  if (!confirm('Deseja sair da sua conta?')) return;
 
   const { error } = await supabaseClient.auth.signOut();
 
@@ -481,11 +577,11 @@ async function sairNuvem() {
     return;
   }
 
+  aplicativoAberto = false;
+  $('aplicativo').classList.add('oculto');
+  $('telaAcesso').classList.remove('oculto');
   atualizarBotoesNuvem();
-
-  mostrarStatusNuvem(
-    'Conta desconectada. Os dados locais foram preservados.'
-  );
+  mostrarStatusNuvem('Conta desconectada. Os dados locais foram preservados.');
 }
 
 async function obterRegistroNuvem() {
@@ -512,53 +608,305 @@ async function obterRegistroNuvem() {
 }
 
 /*
-  Em um aparelho novo, recupera SOMENTE os metadados públicos da senha
-  depois da autenticação Supabase. Isso permite validar a senha do app
-  e descriptografar o registro remoto sem criar uma chave incompatível.
-  Nunca envia dados nesta etapa.
+  v31 — depois do login na nuvem (e-mail + senha da conta):
+  - dados locais já simples: abre e sincroniza (conflitos preservados);
+  - dados locais ou da nuvem ainda criptografados com a senha antiga
+    do aplicativo: pede essa senha UMA última vez (migração), abre os
+    dados e salva em formato simples, local e na nuvem;
+  - conta nova/vazia: começa vazia, sem criar senha do aplicativo;
+  - nuvem simples em aparelho novo: carrega direto após o login.
+  Nunca apaga dados locais em falha de login/migração.
 */
-async function prepararAcessoNuvem() {
-  if (!supabaseClient) return true;
+async function aposLoginNuvem() {
+  if (!supabaseClient) return;
 
   const { data: sessaoData, error: erroSessao } =
     await supabaseClient.auth.getSession();
+  if (erroSessao || !sessaoData.session) {
+    mostrarStatusNuvem('Entre com seu e-mail e sua senha para acessar o aplicativo.');
+    return;
+  }
+  const sessao = sessaoData.session;
+  carregarRevisaoNuvem(sessao.user.id);
+  iniciarRealtimeNuvem(sessao.user.id);
 
+  const registroLocal = localStorage.getItem(CHAVE_DADOS);
+  const localSimples = registroLocal ? lerRegistroSimples(registroLocal) : null;
+  const localCriptografado = registroLocal ? registroEhCriptografado(registroLocal) : false;
+
+  let registroNuvem = null;
+  let nuvemIndisponivel = false;
+  try {
+    const resultado = await obterRegistroNuvem();
+    registroNuvem = resultado.data;
+  } catch (erro) {
+    nuvemIndisponivel = true;
+    console.error('Falha ao verificar a nuvem:', erro);
+  }
+
+  // 1) Dados locais já no formato simples: abre e sincroniza.
+  if (localSimples) {
+    localStorage.removeItem(CHAVE_SENHA);
+    dados = localSimples;
+    normalizarDadosFinanceiros();
+    metadadosSenha = META_SIMPLES;
+    aplicativoAberto = true;
+    await entrarNoAplicativo(false);
+    if (!nuvemIndisponivel) {
+      await sincronizarComNuvem();
+    } else {
+      mostrarStatusNuvem('Sem conexão com a nuvem agora. Dados deste aparelho preservados.');
+    }
+    return;
+  }
+
+  // 2) Dados locais criptografados: migração única com a senha antiga.
+  if (localCriptografado) {
+    const metaLocal = safeParseJSON(localStorage.getItem(CHAVE_SENHA) || 'null');
+    const metaNuvem = registroNuvem ? registroNuvem.password_metadata : null;
+    migracaoPendente = {
+      origem: 'local',
+      meta: metaEhCriptografada(metaLocal) ? metaLocal : metaNuvem,
+      registroLocal,
+      registroNuvem,
+      userId: sessao.user.id
+    };
+    mostrarMigracao();
+    return;
+  }
+
+  // 3) Sem dados locais.
+  if (nuvemIndisponivel) {
+    mostrarStatusNuvem('Não foi possível verificar a nuvem. Verifique a conexão e tente entrar de novo. Nenhum dado foi apagado.');
+    mostrarMensagem('Não foi possível verificar a nuvem agora. Tente novamente.');
+    return;
+  }
+
+  if (!registroNuvem) {
+    // Conta nova/vazia: começa vazia, formato simples, sem senha do app.
+    localStorage.removeItem(CHAVE_SENHA);
+    dados = { clientes: [], produtos: [], vendas: [], pagamentos: [] };
+    metadadosSenha = META_SIMPLES;
+    aplicativoAberto = true;
+    await salvarLocalSemNuvem();
+    await entrarNoAplicativo(false);
+    try {
+      await enviarDadosNuvem();
+      limparConflitoNuvem();
+    } catch (erro) {
+      console.error('Falha no primeiro envio:', erro);
+      mostrarStatusNuvem('Conta criada neste aparelho. Envio para a nuvem pendente: ' + erro.message);
+    }
+    return;
+  }
+
+  if (metaEhSimples(registroNuvem.password_metadata)) {
+    const dadosNuvem = lerRegistroSimples(registroNuvem.encrypted_data);
+    if (!dadosNuvem) {
+      mostrarMensagem('Os dados da nuvem estão em formato inválido. Nenhum dado foi apagado.');
+      return;
+    }
+    localStorage.removeItem(CHAVE_SENHA);
+    dados = dadosNuvem;
+    normalizarDadosFinanceiros();
+    metadadosSenha = META_SIMPLES;
+    aplicativoAberto = true;
+    carregandoNuvem = true;
+    await salvarLocalSemNuvem();
+    carregandoNuvem = false;
+    salvarRevisaoNuvem(sessao.user.id, registroNuvem.updated_at);
+    salvarPendenciaNuvem(sessao.user.id, false);
+    limparConflitoNuvem();
+    await entrarNoAplicativo(false);
+    mostrarStatusNuvem('Dados da nuvem carregados com sucesso.');
+    return;
+  }
+
+  if (metaEhCriptografada(registroNuvem.password_metadata)) {
+    migracaoPendente = {
+      origem: 'nuvem',
+      meta: registroNuvem.password_metadata,
+      registroLocal: null,
+      registroNuvem,
+      userId: sessao.user.id
+    };
+    mostrarMigracao();
+    return;
+  }
+
+  mostrarMensagem('Formato de dados da nuvem não reconhecido. Nenhum dado foi apagado.');
+}
+
+function mostrarMigracao() {
+  $('painelMigracao').classList.remove('oculto');
+  $('tituloAcesso').textContent = 'Última etapa da atualização';
+  $('descricaoAcesso').textContent =
+    'Você já entrou com e-mail e senha. Para abrir os dados antigos, ' +
+    'digite a senha antiga do aplicativo uma última vez. Depois disso, ' +
+    'o acesso será só com e-mail e senha da conta.';
+  mostrarStatusNuvem('Migração pendente: digite a senha antiga do aplicativo uma última vez.');
+  if ($('senhaAntiga')) $('senhaAntiga').focus();
+}
+
+async function descriptografarRegistroAntigo(senhaAntiga, meta, registroCriptografado) {
+  const m = typeof meta === 'string' ? safeParseJSON(meta) : meta;
+  if (!m || !m.salt || !m.iv || !m.teste) {
+    throw new Error('Metadados da senha antiga incompletos.');
+  }
+  const chave = await derivarChave(senhaAntiga, new Uint8Array(m.salt));
+  let teste;
+  try {
+    teste = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(m.iv) },
+      chave,
+      new Uint8Array(m.teste)
+    );
+  } catch (e) {
+    throw new Error('Senha antiga incorreta.');
+  }
+  if (decoder.decode(teste) !== 'DS Fashion') {
+    throw new Error('Senha antiga incorreta.');
+  }
+  const conteudo = typeof registroCriptografado === 'string'
+    ? safeParseJSON(registroCriptografado)
+    : registroCriptografado;
+  if (!conteudo || !Array.isArray(conteudo.iv) || !Array.isArray(conteudo.dados)) {
+    throw new Error('Conteúdo criptografado inválido.');
+  }
+  const resultado = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: new Uint8Array(conteudo.iv) },
+    chave,
+    new Uint8Array(conteudo.dados)
+  );
+  return normalizarObjetoDados(JSON.parse(decoder.decode(resultado)));
+}
+
+async function executarMigracao() {
+  if (!migracaoPendente) return;
+  const senhaAntiga = $('senhaAntiga') ? $('senhaAntiga').value : '';
+  if (!senhaAntiga) {
+    mostrarMensagem('Digite a senha antiga do aplicativo para concluir a migração.');
+    return;
+  }
+
+  const botao = $('botaoMigrar');
+  if (botao) { botao.disabled = true; botao.textContent = 'Migrando...'; }
+
+  try {
+    const registroOrigem = migracaoPendente.origem === 'local'
+      ? migracaoPendente.registroLocal
+      : migracaoPendente.registroNuvem.encrypted_data;
+
+    // Senha errada lança erro aqui e nada é alterado/apagado.
+    const dadosMigrados = await descriptografarRegistroAntigo(
+      senhaAntiga, migracaoPendente.meta, registroOrigem
+    );
+
+    const registroNuvem = migracaoPendente.registroNuvem;
+    const nuvemSimples = registroNuvem && metaEhSimples(registroNuvem.password_metadata);
+    const nuvemCriptografada = registroNuvem && metaEhCriptografada(registroNuvem.password_metadata);
+
+    dados = dadosMigrados;
+    normalizarDadosFinanceiros();
+    metadadosSenha = META_SIMPLES;
+    aplicativoAberto = true;
+    await salvarLocalSemNuvem(); // local vira formato simples
+    localStorage.removeItem(CHAVE_SENHA);
+    if ($('senhaAntiga')) $('senhaAntiga').value = '';
+    $('painelMigracao').classList.add('oculto');
+
+    if (nuvemSimples && migracaoPendente.origem === 'local') {
+      // Nuvem já simples (outro aparelho migrou): não sobrescrever sem
+      // escolha. Dados locais preservados; use carregar a nuvem ou o
+      // botão "Enviar dados deste aparelho para a nuvem".
+      marcarConflitoNuvem('A nuvem já tem uma versão atualizada e este aparelho tinha dados antigos. Nada foi sobrescrito: carregue a versão da nuvem ou envie os dados deste aparelho pelo botão na tela inicial.');
+      migracaoPendente = null;
+      await entrarNoAplicativo(false);
+      alert('Migração concluída neste aparelho.\n\nA nuvem já tinha uma versão atualizada, então nada foi sobrescrito. Se os dados certos são os deste aparelho, toque em "Enviar dados deste aparelho para a nuvem". Se são os da nuvem, carregue a versão atual da nuvem.');
+      return;
+    }
+
+    if (nuvemCriptografada && migracaoPendente.origem === 'local' && !revisaoNuvem) {
+      const substituir = confirm(
+        'Migração pronta neste aparelho.\n\n' +
+        'Enviar os dados DESTE aparelho para a nuvem, substituindo a versão antiga que está lá?\n\n' +
+        'OK: enviar os dados deste aparelho (use no aparelho com os dados verdadeiros).\n' +
+        'Cancelar: manter os dados só neste aparelho por enquanto.'
+      );
+      if (!substituir) {
+        marcarConflitoNuvem('Dados migrados neste aparelho, sem enviar para a nuvem. Use "Enviar dados deste aparelho para a nuvem" quando quiser substituir a versão da nuvem.');
+        migracaoPendente = null;
+        await entrarNoAplicativo(false);
+        return;
+      }
+    }
+
+    // Envia formato simples para a nuvem (cria ou substitui o registro
+    // criptografado antigo da mesma conta).
+    try {
+      await enviarForcadoSilencioso();
+      limparConflitoNuvem();
+      mostrarStatusNuvem('Migração concluída. Agora o acesso é só com e-mail e senha.');
+    } catch (erro) {
+      console.error('Falha ao enviar migração:', erro);
+      alteracoesLocaisPendentes = true;
+      salvarPendenciaNuvem(migracaoPendente.userId, true);
+      mostrarStatusNuvem('Dados migrados neste aparelho. Envio para a nuvem pendente: ' + erro.message);
+    }
+
+    migracaoPendente = null;
+    await entrarNoAplicativo(false);
+    alert('Migração concluída!\n\nDa próxima vez, entre só com seu e-mail e sua senha da conta. Se esquecer a senha, use "Esqueci minha senha".');
+  } catch (erro) {
+    console.error('Falha na migração:', erro);
+    mostrarMensagem(
+      erro.message === 'Senha antiga incorreta.'
+        ? 'Senha antiga incorreta. Seus dados continuam salvos e nada foi apagado. Tente de novo.'
+        : 'Não foi possível migrar: ' + erro.message + ' Seus dados foram preservados.'
+    );
+  } finally {
+    if (botao) { botao.disabled = false; botao.textContent = 'Concluir migração e entrar'; }
+  }
+}
+
+async function enviarForcadoSilencioso() {
+  const { data: sessaoData, error: erroSessao } =
+    await supabaseClient.auth.getSession();
   if (erroSessao) throw erroSessao;
-  if (!sessaoData.session) return true;
+  const sessao = sessaoData.session;
+  if (!sessao) throw new Error('Entre na conta da nuvem antes de enviar.');
 
-  if (localStorage.getItem(CHAVE_SENHA)) return true;
-
-  mostrarStatusNuvem('Verificando se já existe um cadastro na nuvem...');
-
-  const { data: remoto } = await obterRegistroNuvem();
-
-  if (!remoto) {
-    mostrarStatusNuvem('Conta conectada. Você pode criar uma senha do aplicativo.');
-    return true;
+  const registro = localStorage.getItem(CHAVE_DADOS);
+  if (!registro || !registroEhSimples(registro)) {
+    throw new Error('Não há dados no formato novo neste aparelho para enviar.');
   }
 
-  const meta = typeof remoto.password_metadata === 'string'
-    ? JSON.parse(remoto.password_metadata)
-    : remoto.password_metadata;
+  const payload = {
+    user_id: sessao.user.id,
+    password_metadata: META_SIMPLES,
+    encrypted_data: registro,
+    updated_at: new Date().toISOString()
+  };
 
-  if (!meta || !meta.salt || !meta.iv || !meta.teste) {
-    throw new Error('Os dados de segurança da nuvem estão incompletos.');
-  }
+  const { data, error } = await supabaseClient
+    .from(TABELA_NUVEM)
+    .upsert(payload, { onConflict: 'user_id' })
+    .select('updated_at')
+    .single();
+  if (error) throw error;
 
-  localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
-  mostrarStatusNuvem('Cadastro encontrado na nuvem. Digite a senha original do aplicativo.');
+  conflitoNuvem = false;
+  alteracoesLocaisPendentes = false;
+  envioNuvemPendente = false;
+  salvarRevisaoNuvem(sessao.user.id, data.updated_at);
+  salvarPendenciaNuvem(sessao.user.id, false);
   return true;
 }
 
 function atualizarTelaAcesso() {
-  const existeSenha = !!localStorage.getItem(CHAVE_SENHA);
-
-  $('campoConfirmacao').classList.toggle('oculto', existeSenha);
-  $('tituloAcesso').textContent = existeSenha ? 'Acesso protegido' : 'Crie sua senha';
-  $('descricaoAcesso').textContent = existeSenha
-    ? 'Digite sua senha para entrar no aplicativo.'
-    : 'Escolha uma senha pessoal com pelo menos 8 caracteres.';
-  $('botaoAcesso').textContent = existeSenha ? 'Entrar' : 'Criar minha senha';
+  $('tituloAcesso').textContent = 'Bem-vindo!';
+  $('descricaoAcesso').textContent = 'Entre com seu e-mail e sua senha.';
+  atualizarBotoesNuvem();
 }
 
 /* =========================================
@@ -570,8 +918,8 @@ async function enviarDadosNuvem() {
     throw new Error('A conexão com a nuvem não está disponível.');
   }
 
-  if (!chaveCriptografia || !metadadosSenha) {
-    throw new Error('O aplicativo não está desbloqueado ou a criptografia não está pronta.');
+  if (!aplicativoAberto) {
+    throw new Error('Entre com e-mail e senha antes de sincronizar.');
   }
 
   if (conflitoNuvem) {
@@ -589,11 +937,11 @@ async function enviarDadosNuvem() {
   }
 
   const registro = localStorage.getItem(CHAVE_DADOS);
-  if (!registro) throw new Error('Não há dados criptografados salvos neste aparelho para enviar.');
+  if (!registro || !registroEhSimples(registro)) throw new Error('Não há dados salvos neste aparelho para enviar.');
 
   const payload = {
     user_id: sessao.user.id,
-    password_metadata: metadadosSenha,
+    password_metadata: META_SIMPLES,
     encrypted_data: registro,
     updated_at: new Date().toISOString()
   };
@@ -660,7 +1008,7 @@ async function enviarDadosNuvem() {
 async function sincronizarComNuvem(forcarRemoto = false) {
   if (
     !supabaseClient ||
-    !chaveCriptografia ||
+    !aplicativoAberto ||
     sincronizacaoEmAndamento ||
     carregandoNuvem ||
     saidaSincronizando
@@ -677,70 +1025,45 @@ async function sincronizarComNuvem(forcarRemoto = false) {
     carregarRevisaoNuvem(sessao.user.id);
 
     if (!registro) {
-      // Só cria a primeira linha se realmente não existir uma cópia remota.
       await enviarDadosNuvem();
       limparConflitoNuvem();
-      mostrarStatusNuvem('Primeiro envio concluído. Dados protegidos na nuvem.');
+      mostrarStatusNuvem('Primeiro envio concluído. Dados salvos na nuvem.');
       iniciarRealtimeNuvem(sessao.user.id);
       return;
     }
 
-    const meta = typeof registro.password_metadata === 'string'
-      ? JSON.parse(registro.password_metadata)
-      : registro.password_metadata;
-
-    if (!meta || !meta.salt || !meta.iv || !meta.teste) {
-      throw new Error('Metadados de criptografia inválidos na nuvem.');
+    if (metaEhCriptografada(registro.password_metadata)) {
+      // Versão antiga ainda na nuvem: não sobrescrever nem carregar por
+      // cima dos dados locais. O envio forçado resolve no aparelho certo.
+      marcarConflitoNuvem('A nuvem ainda tem a versão antiga dos dados. Se os dados certos são os deste aparelho, toque em "Enviar dados deste aparelho para a nuvem".');
+      return;
     }
 
-    const chaveRemota = await derivarChave(
-      senhaAplicativoAtual,
-      new Uint8Array(meta.salt)
-    );
-
-    const teste = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(meta.iv) },
-      chaveRemota,
-      new Uint8Array(meta.teste)
-    );
-
-    if (decoder.decode(teste) !== 'DS Fashion') {
-      throw new Error('A senha do aplicativo não corresponde aos dados da nuvem.');
+    if (!metaEhSimples(registro.password_metadata)) {
+      throw new Error('Formato de dados da nuvem não reconhecido.');
     }
 
-    const conteudo = typeof registro.encrypted_data === 'string'
-      ? JSON.parse(registro.encrypted_data)
-      : registro.encrypted_data;
-
-    if (!conteudo || !Array.isArray(conteudo.iv) || !Array.isArray(conteudo.dados)) {
-      throw new Error('O conteúdo criptografado da nuvem está incompleto ou inválido.');
+    const novosDados = lerRegistroSimples(registro.encrypted_data);
+    if (!novosDados) {
+      throw new Error('O conteúdo da nuvem está incompleto ou inválido.');
     }
 
-    const resultado = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(conteudo.iv) },
-      chaveRemota,
-      new Uint8Array(conteudo.dados)
-    );
-
-    const carregado = JSON.parse(decoder.decode(resultado));
-    const novosDados = {
-      clientes: Array.isArray(carregado.clientes) ? carregado.clientes : [],
-      produtos: Array.isArray(carregado.produtos) ? carregado.produtos : [],
-      vendas: Array.isArray(carregado.vendas) ? carregado.vendas : [],
-      pagamentos: Array.isArray(carregado.pagamentos) ? carregado.pagamentos : []
-    };
+    if (registro.updated_at === revisaoNuvem && !forcarRemoto) {
+      mostrarStatusNuvem('Dados já estão sincronizados.');
+      return;
+    }
 
     const localExiste = !!localStorage.getItem(CHAVE_DADOS);
     const localJaVinculado = !!revisaoNuvem;
 
     if (localExiste && localJaVinculado && alteracoesLocaisPendentes && !forcarRemoto) {
-      marcarConflitoNuvem('Este aparelho tem alterações locais ainda não confirmadas na nuvem. Exporte um backup e escolha carregar a versão atual somente se quiser descartar essas alterações locais.');
+      marcarConflitoNuvem('Este aparelho tem alterações locais ainda não confirmadas na nuvem. Carregue a versão atual somente se quiser descartar essas alterações locais, ou envie os dados deste aparelho pelo botão na tela inicial.');
       return;
     }
 
     if (localExiste && !localJaVinculado && !forcarRemoto) {
       const carregarRemoto = confirm(
-        'Encontramos uma cópia criptografada na nuvem e dados locais neste aparelho.\n\n' +
+        'Encontramos uma cópia na nuvem e dados locais neste aparelho.\n\n' +
         'OK: carregar a versão da nuvem neste aparelho.\n' +
         'Cancelar: manter os dados locais sem enviar nada para a nuvem.\n\n' +
         'A cópia local não será enviada automaticamente para evitar substituir dados mais recentes.'
@@ -755,9 +1078,8 @@ async function sincronizarComNuvem(forcarRemoto = false) {
     carregandoNuvem = true;
     dados = novosDados;
     normalizarDadosFinanceiros();
-    chaveCriptografia = chaveRemota;
-    metadadosSenha = meta;
-    localStorage.setItem(CHAVE_SENHA, JSON.stringify(meta));
+    metadadosSenha = META_SIMPLES;
+    localStorage.removeItem(CHAVE_SENHA);
 
     await salvarLocalSemNuvem();
     salvarRevisaoNuvem(sessao.user.id, registro.updated_at);
@@ -777,7 +1099,7 @@ async function sincronizarComNuvem(forcarRemoto = false) {
     carregandoNuvem = false;
     sincronizacaoEmAndamento = false;
 
-    if (envioNuvemPendente && !conflitoNuvem && chaveCriptografia && supabaseClient && !saidaSincronizando) {
+    if (envioNuvemPendente && !conflitoNuvem && aplicativoAberto && supabaseClient && !saidaSincronizando) {
       try {
         const { data, error } = await supabaseClient.auth.getSession();
         if (error) throw error;
@@ -791,7 +1113,7 @@ async function sincronizarComNuvem(forcarRemoto = false) {
 }
 
 /* =========================================
-   CRIPTOGRAFIA
+   CRIPTOGRAFIA ANTIGA (só para migração/backup antigo)
 ========================================= */
 
 async function derivarChave(senha, salt) {
@@ -817,55 +1139,22 @@ async function derivarChave(senha, salt) {
   );
 }
 
-async function criarMetadadosSenha(senha) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const chave = await derivarChave(senha, salt);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-
-  const teste = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    chave,
-    encoder.encode('DS Fashion')
-  );
-
-  return {
-    chave,
-    metadados: {
-      salt: Array.from(salt),
-      iv: Array.from(iv),
-      teste: Array.from(new Uint8Array(teste))
-    }
-  };
-}
-
 /* =========================================
    SALVAMENTO LOCAL E BACKUP
 ========================================= */
 
 async function salvarLocalSemNuvem() {
-  if (!chaveCriptografia) {
+  if (!aplicativoAberto) {
     throw new Error('Aplicativo bloqueado.');
   }
 
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-
-  const criptografado = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    chaveCriptografia,
-    encoder.encode(JSON.stringify(dados))
-  );
-
-  const registro = JSON.stringify({
-    iv: Array.from(iv),
-    dados: Array.from(new Uint8Array(criptografado))
-  });
-
+  const registro = criarRegistroSimples(dados);
   localStorage.setItem(CHAVE_DADOS, registro);
 
   const backup = {
-    versao: 2,
+    versao: 3,
     data: new Date().toISOString(),
-    senha: localStorage.getItem(CHAVE_SENHA),
+    plain: true,
     dados: registro
   };
 
@@ -875,7 +1164,7 @@ async function salvarLocalSemNuvem() {
 }
 
 async function salvarDados() {
-  if (!chaveCriptografia) {
+  if (!aplicativoAberto) {
     throw new Error('Aplicativo bloqueado.');
   }
 
@@ -937,177 +1226,58 @@ async function carregarDados() {
   const registro = localStorage.getItem(CHAVE_DADOS);
 
   if (!registro) {
-    dados = {
-      clientes: [],
-      produtos: [],
-      vendas: [],
-      pagamentos: []
-    };
-
+    dados = { clientes: [], produtos: [], vendas: [], pagamentos: [] };
     return;
   }
 
-  const item = JSON.parse(registro);
+  const simples = lerRegistroSimples(registro);
+  if (!simples) {
+    throw new Error('Dados locais ainda no formato antigo. Conclua a migração com a senha antiga.');
+  }
 
-  const resultado = await crypto.subtle.decrypt(
-    {
-      name: 'AES-GCM',
-      iv: new Uint8Array(item.iv)
-    },
-    chaveCriptografia,
-    new Uint8Array(item.dados)
-  );
-
-  const carregado = JSON.parse(decoder.decode(resultado));
-
-  dados = {
-    clientes: Array.isArray(carregado.clientes) ? carregado.clientes : [],
-    produtos: Array.isArray(carregado.produtos) ? carregado.produtos : [],
-    vendas: Array.isArray(carregado.vendas) ? carregado.vendas : [],
-    pagamentos: Array.isArray(carregado.pagamentos) ? carregado.pagamentos : []
-  };
-
+  dados = simples;
   normalizarDadosFinanceiros();
   await salvarLocalSemNuvem();
 }
 
 /* =========================================
-   SENHA E ACESSO
+   ACESSO (v31: só e-mail + senha da conta)
 ========================================= */
 
-async function configurarSenha() {
-  const senha = $('senha').value;
-  const confirmacao = $('confirmacao').value;
-
-  if (senha.length < 8) {
-    mostrarMensagem('A senha precisa ter pelo menos 8 caracteres.');
-    return;
-  }
-
-  if (senha !== confirmacao) {
-    mostrarMensagem('As senhas não são iguais.');
-    return;
-  }
-
-  try {
-    const resultado = await criarMetadadosSenha(senha);
-
-    chaveCriptografia = resultado.chave;
-    metadadosSenha = resultado.metadados;
-    senhaAplicativoAtual = senha;
-
-    localStorage.setItem(
-      CHAVE_SENHA,
-      JSON.stringify(metadadosSenha)
-    );
-
-    dados = {
-      clientes: [],
-      produtos: [],
-      vendas: [],
-      pagamentos: []
-    };
-
-    await salvarLocalSemNuvem();
-
-    await entrarNoAplicativo();
-
-  } catch (erro) {
-    console.error(erro);
-    chaveCriptografia = null;
-
-    mostrarMensagem('Erro ao configurar a senha. Tente novamente.');
-  }
-}
-
-async function verificarSenha() {
-  const senha = $('senha').value;
-  const registroSalvo = localStorage.getItem(CHAVE_SENHA);
-
-  if (!senha) {
-    mostrarMensagem('Digite sua senha.');
-    return;
-  }
-
-  if (!registroSalvo) {
-    mostrarMensagem('Configuração de senha não encontrada.');
-    return;
-  }
-
-  try {
-    const registro = JSON.parse(registroSalvo);
-
-    chaveCriptografia = await derivarChave(
-      senha,
-      new Uint8Array(registro.salt)
-    );
-
-    const resultado = await crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: new Uint8Array(registro.iv)
-      },
-      chaveCriptografia,
-      new Uint8Array(registro.teste)
-    );
-
-    if (decoder.decode(resultado) !== 'DS Fashion') {
-      throw new Error('Senha inválida');
-    }
-
-    senhaAplicativoAtual = senha;
-    metadadosSenha = registro;
-
-    await carregarDados();
-    await entrarNoAplicativo();
-
-  } catch (erro) {
-    console.error(erro);
-
-    chaveCriptografia = null;
-    senhaAplicativoAtual = '';
-
-    mostrarMensagem('Senha incorreta ou dados indisponíveis.');
-  }
-}
-
-async function entrarNoAplicativo() {
+async function entrarNoAplicativo(sincronizar = true) {
   $('telaAcesso').classList.add('oculto');
   $('aplicativo').classList.remove('oculto');
 
-  $('senha').value = '';
-  $('confirmacao').value = '';
-
+  if ($('senhaNuvem')) $('senhaNuvem').value = '';
+  if ($('senhaAntiga')) $('senhaAntiga').value = '';
   mostrarMensagem('');
 
   criarPainelBackup();
   atualizarTudo();
+  atualizarBotoesNuvem();
 
-  if (supabaseClient) {
+  if (sincronizar && supabaseClient) {
     const { data } = await supabaseClient.auth.getSession();
-
     if (data.session) sincronizarComNuvem();
   }
 }
 
-/* =========================================
-   BLOQUEAR APLICATIVO
-========================================= */
-
 function bloquearAplicativo(confirmar = true) {
-  if (confirmar && !confirm('Deseja bloquear o aplicativo?')) return false;
+  if (confirmar && !confirm('Deseja sair do aplicativo?')) return false;
 
-  chaveCriptografia = null;
-  senhaAplicativoAtual = '';
+  aplicativoAberto = false;
   clienteDetalhadoId = null;
 
   $('aplicativo').classList.add('oculto');
   $('telaAcesso').classList.remove('oculto');
-
-  $('senha').value = '';
-  $('confirmacao').value = '';
-
+  if ($('senhaNuvem')) $('senhaNuvem').value = '';
   mostrarMensagem('');
+  atualizarTelaAcesso();
+
+  // Sair de verdade: encerra a sessão da conta.
+  if (supabaseClient) {
+    supabaseClient.auth.signOut().catch(erro => console.error(erro));
+  }
 
   return true;
 }
@@ -1120,8 +1290,8 @@ async function sincronizarESair() {
   const botao = $('botaoSairSincronizando');
   const status = $('statusSaidaNuvem');
 
-  if (!chaveCriptografia) {
-    alert('Desbloqueie o aplicativo antes de sair e sincronizar.');
+  if (!aplicativoAberto) {
+    alert('Entre com e-mail e senha antes de sair e sincronizar.');
     return;
   }
 
@@ -1171,12 +1341,6 @@ async function sincronizarESair() {
       );
     }
 
-    if (!metadadosSenha || !senhaAplicativoAtual) {
-      throw new Error(
-        'Não foi possível validar a criptografia do aplicativo.'
-      );
-    }
-
     // 4. Confirma que existe uma sessão válida.
     const { data, error } = await supabaseClient.auth.getSession();
 
@@ -1189,7 +1353,7 @@ async function sincronizarESair() {
     }
 
     if (status) {
-      status.textContent = 'Enviando dados criptografados para a nuvem...';
+      status.textContent = 'Enviando dados para a nuvem...';
     }
 
     mostrarStatusNuvem('Enviando os dados para o Supabase...');
@@ -1203,19 +1367,16 @@ async function sincronizarESair() {
       );
     }
 
-    // 6. Só bloqueia depois da confirmação do envio.
+    // 6. Só sai depois da confirmação do envio.
     if (status) {
-      status.textContent = 'Sincronização concluída. Aplicativo bloqueado.';
+      status.textContent = 'Sincronização concluída.';
     }
 
-    mostrarStatusNuvem(
-      'Dados sincronizados com sucesso. Aplicativo bloqueado.'
-    );
+    mostrarStatusNuvem('Dados sincronizados com sucesso.');
 
     alert(
       'Dados sincronizados com sucesso!\n\n' +
-      'Seus dados estão salvos neste aparelho e na nuvem. ' +
-      'O aplicativo será bloqueado agora.'
+      'Seus dados estão salvos neste aparelho e na nuvem.'
     );
 
     bloquearAplicativo(false);
@@ -1261,8 +1422,8 @@ async function sincronizarESair() {
   sincronização está pausada por conflito de versão.
 */
 async function enviarForcadoNuvem() {
-  if (!supabaseClient || !chaveCriptografia || !metadadosSenha) {
-    alert('Entre na conta da nuvem e desbloqueie o aplicativo antes de enviar.');
+  if (!supabaseClient || !aplicativoAberto) {
+    alert('Entre com e-mail e senha antes de enviar.');
     return;
   }
 
@@ -1279,35 +1440,8 @@ async function enviarForcadoNuvem() {
   try {
     await salvamentoEmAndamento.catch(() => {});
     await salvarLocalSemNuvem();
-
-    const { data: sessaoData, error: erroSessao } =
-      await supabaseClient.auth.getSession();
-    if (erroSessao) throw erroSessao;
-    const sessao = sessaoData.session;
-    if (!sessao) throw new Error('Entre na conta da nuvem antes de enviar.');
-
-    const registro = localStorage.getItem(CHAVE_DADOS);
-    if (!registro) throw new Error('Não há dados salvos neste aparelho para enviar.');
-
-    const payload = {
-      user_id: sessao.user.id,
-      password_metadata: metadadosSenha,
-      encrypted_data: registro,
-      updated_at: new Date().toISOString()
-    };
-
-    const { data, error } = await supabaseClient
-      .from(TABELA_NUVEM)
-      .upsert(payload, { onConflict: 'user_id' })
-      .select('updated_at')
-      .single();
-    if (error) throw error;
-
-    conflitoNuvem = false;
-    alteracoesLocaisPendentes = false;
-    envioNuvemPendente = false;
-    salvarRevisaoNuvem(sessao.user.id, data.updated_at);
-    salvarPendenciaNuvem(sessao.user.id, false);
+    await enviarForcadoSilencioso();
+    limparConflitoNuvem();
     mostrarStatusNuvem('Dados deste aparelho enviados para a nuvem em ' + new Date().toLocaleString('pt-BR'));
     if (status) status.textContent = 'Dados enviados para a nuvem com sucesso.';
     alert('Dados deste aparelho enviados para a nuvem com sucesso!\n\nAgora os outros aparelhos podem carregar esta versão.');
@@ -1353,6 +1487,13 @@ function criarPainelBackup() {
       Enviar dados deste aparelho para a nuvem
     </button>
 
+    <button type="button" id="botaoCarregarNuvem"
+      style="display:block;width:100%;margin-top:10px;padding:12px;
+      border:0;border-radius:999px;background:#e0eefc;color:#123a6d;
+      font-weight:bold;font-size:14px;">
+      Carregar versão atual da nuvem
+    </button>
+
     <p id="statusSaidaNuvem"
       style="font-size:13px;margin:8px 0 0;text-align:center;color:#716779;">
     </p>
@@ -1375,6 +1516,11 @@ function criarPainelBackup() {
   $('botaoEnviarForcadoNuvem').addEventListener(
     'click',
     enviarForcadoNuvem
+  );
+
+  $('botaoCarregarNuvem').addEventListener(
+    'click',
+    carregarVersaoAtualNuvem
   );
 }
 
@@ -1416,7 +1562,7 @@ async function exportarBackup() {
       [
         JSON.stringify({
           aplicativo: 'Controle DS Fashion',
-          formato: 'Backup criptografado',
+          formato: 'Backup DS Fashion',
           backup: JSON.parse(backupSalvo)
         }, null, 2)
       ],
@@ -1477,71 +1623,46 @@ async function importarBackup(evento) {
     const texto = await arquivo.text();
     const conteudo = JSON.parse(texto);
     const embrulho = conteudo && conteudo.backup ? conteudo.backup : conteudo;
-    if (!embrulho || typeof embrulho !== 'object' || !embrulho.dados || !embrulho.senha) {
+    if (!embrulho || typeof embrulho !== 'object' || !embrulho.dados) {
       alert('Arquivo inválido. Escolha um backup-ds-fashion.json exportado por este aplicativo.');
       return;
     }
-    const metaImportada = typeof embrulho.senha === 'string' ? JSON.parse(embrulho.senha) : embrulho.senha;
-    if (!metaImportada || !metaImportada.salt || !metaImportada.iv || !metaImportada.teste) {
-      alert('Backup sem metadados de senha. Não foi possível restaurar.');
-      return;
+
+    let restaurado = lerRegistroSimples(embrulho.dados);
+
+    if (!restaurado) {
+      // Backup antigo, criptografado com a senha antiga do aplicativo.
+      const metaImportada = typeof embrulho.senha === 'string'
+        ? safeParseJSON(embrulho.senha)
+        : embrulho.senha;
+      if (!metaEhCriptografada(metaImportada)) {
+        alert('Backup em formato não reconhecido. Não foi possível restaurar.');
+        return;
+      }
+      const senhaAntiga = prompt('Digite a senha antiga do aplicativo deste backup para restaurar:');
+      if (!senhaAntiga) return;
+      try {
+        restaurado = await descriptografarRegistroAntigo(senhaAntiga, metaImportada, embrulho.dados);
+      } catch (e) {
+        alert('A senha antiga não corresponde a este backup. Nada foi alterado.');
+        return;
+      }
     }
-    let senha = senhaAplicativoAtual;
-    if (!senha) {
-      senha = prompt('Digite a senha do aplicativo do backup para restaurar:');
-      if (!senha) return;
-    }
-    const chaveImportada = await derivarChave(senha, new Uint8Array(metaImportada.salt));
-    let teste;
-    try {
-      teste = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: new Uint8Array(metaImportada.iv) },
-        chaveImportada,
-        new Uint8Array(metaImportada.teste)
-      );
-    } catch (e) {
-      alert('A senha do aplicativo não corresponde a este backup.');
-      return;
-    }
-    if (decoder.decode(teste) !== 'DS Fashion') {
-      alert('A senha do aplicativo não corresponde a este backup.');
-      return;
-    }
-    const registroDados = typeof embrulho.dados === 'string' ? JSON.parse(embrulho.dados) : embrulho.dados;
-    if (!registroDados || !Array.isArray(registroDados.iv) || !Array.isArray(registroDados.dados)) {
-      alert('O conteúdo criptografado do backup está incompleto.');
-      return;
-    }
-    const resultado = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(registroDados.iv) },
-      chaveImportada,
-      new Uint8Array(registroDados.dados)
-    );
-    const restaurado = JSON.parse(decoder.decode(resultado));
-    if (!restaurado || !Array.isArray(restaurado.clientes) || !Array.isArray(restaurado.vendas)) {
-      alert('O backup não contém dados válidos de clientes e vendas.');
-      return;
-    }
+
     const confirmar = confirm(
       'Restaurar backup de ' + (embrulho.data ? new Date(embrulho.data).toLocaleString('pt-BR') : 'data desconhecida') + '?\n\n' +
       'Clientes: ' + restaurado.clientes.length + '\n' +
-      'Produtos: ' + (restaurado.produtos || []).length + '\n' +
+      'Produtos: ' + restaurado.produtos.length + '\n' +
       'Vendas: ' + restaurado.vendas.length + '\n' +
-      'Pagamentos: ' + (restaurado.pagamentos || []).length + '\n\n' +
-      'Os dados atuais deste aparelho serão substituídos pelo backup. Exporte um backup atual antes, se precisar guardá-lo.'
+      'Pagamentos: ' + restaurado.pagamentos.length + '\n\n' +
+      'Os dados atuais deste aparelho serão substituídos pelo backup.'
     );
     if (!confirmar) return;
-    dados = {
-      clientes: restaurado.clientes,
-      produtos: restaurado.produtos || [],
-      vendas: restaurado.vendas,
-      pagamentos: restaurado.pagamentos || []
-    };
+
+    dados = restaurado;
     normalizarDadosFinanceiros();
-    chaveCriptografia = chaveImportada;
-    metadadosSenha = metaImportada;
-    senhaAplicativoAtual = senha;
-    localStorage.setItem(CHAVE_SENHA, JSON.stringify(metaImportada));
+    metadadosSenha = META_SIMPLES;
+    localStorage.removeItem(CHAVE_SENHA);
     await salvarDados();
     atualizarTudo();
     alert('Backup restaurado com sucesso!');
@@ -3290,32 +3411,41 @@ function atualizarPainel() {
 ========================================= */
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && chaveCriptografia) {
+  if (document.visibilityState === 'hidden' && aplicativoAberto) {
     // Apenas garante a cópia local; não cria uma alteração de nuvem fictícia.
     salvarLocalSemNuvem().catch(console.error);
   }
 });
 
 window.addEventListener('pagehide', () => {
-  if (chaveCriptografia) {
+  if (aplicativoAberto) {
     // A sincronização é feita após cada operação real, não no fechamento da página.
     salvarLocalSemNuvem().catch(console.error);
   }
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Os listeners são ligados antes da verificação de rede para não deixar
-  // os controles da tela inicial sem ação se o Supabase estiver lento.
-  $('botaoAcesso').addEventListener('click', async () => {
-    if (localStorage.getItem(CHAVE_SENHA)) await verificarSenha();
-    else await configurarSenha();
-  });
-
-  $('botaoCriarContaNuvem').addEventListener('click', criarContaNuvem);
   $('botaoEntrarNuvem').addEventListener('click', entrarNuvem);
+  $('botaoCriarContaNuvem').addEventListener('click', criarContaNuvem);
+  $('botaoEsqueciSenha').addEventListener('click', esqueciMinhaSenha);
   $('botaoSairNuvem').addEventListener('click', sairNuvem);
+  if ($('botaoMigrar')) $('botaoMigrar').addEventListener('click', executarMigracao);
+  if ($('botaoContinuarConectado')) {
+    $('botaoContinuarConectado').addEventListener('click', () => aposLoginNuvem());
+  }
+  if ($('senhaNuvem')) {
+    $('senhaNuvem').addEventListener('keydown', evento => {
+      if (evento.key === 'Enter') entrarNuvem();
+    });
+  }
+  if ($('senhaAntiga')) {
+    $('senhaAntiga').addEventListener('keydown', evento => {
+      if (evento.key === 'Enter') executarMigracao();
+    });
+  }
 
   iniciarSupabase();
+  atualizarTelaAcesso();
 
   try {
     const ultimoEmail = localStorage.getItem('ds-fashion-last-email');
@@ -3324,25 +3454,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   } catch (e) {}
 
-  $('botaoAcesso').disabled = true;
-  $('botaoAcesso').textContent = 'Verificando cadastro...';
-
-  try {
-    await prepararAcessoNuvem();
-    atualizarTelaAcesso();
-    $('botaoAcesso').disabled = false;
-  } catch (erro) {
-    console.error('Falha ao preparar acesso pela nuvem:', erro);
-    mostrarStatusNuvem('Não foi possível verificar a nuvem: ' + (erro.message || 'erro desconhecido'));
-
-    // Se já há senha local, permite abrir o aparelho sem substituir a nuvem.
-    if (localStorage.getItem(CHAVE_SENHA)) {
-      atualizarTelaAcesso();
-      $('botaoAcesso').disabled = false;
-    } else {
-      $('botaoAcesso').disabled = true;
-      $('botaoAcesso').textContent = 'Aguardando verificação da nuvem';
-      mostrarMensagem('Não crie uma nova senha enquanto a verificação da nuvem estiver indisponível. Verifique a conexão e tente novamente.');
+  // Sessão já conectada: entra direto (ou pede a migração única).
+  if (supabaseClient) {
+    try {
+      const { data } = await supabaseClient.auth.getSession();
+      if (data.session) await aposLoginNuvem();
+    } catch (erro) {
+      console.error('Falha ao verificar sessão:', erro);
+      mostrarStatusNuvem('Entre com seu e-mail e sua senha para acessar o aplicativo.');
     }
   }
 });
+
+/* Exportação só para teste automatizado (Node); no navegador não faz nada. */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    criarRegistroSimples,
+    lerRegistroSimples,
+    registroEhSimples,
+    registroEhCriptografado,
+    metaEhSimples,
+    metaEhCriptografada,
+    normalizarObjetoDados,
+    descriptografarRegistroAntigo,
+    derivarChave,
+    META_SIMPLES
+  };
+}
