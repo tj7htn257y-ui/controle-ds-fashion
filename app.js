@@ -1266,61 +1266,37 @@ function criarPainelBackup() {
   painel.id = 'painelBackup';
 
   painel.style.cssText = `
-    margin:12px;
-    padding:14px;
-    border-radius:12px;
-    background:#f1edf5;
-    color:#24152f;
+    margin:0 0 16px;
+    padding:0;
+    background:transparent;
   `;
 
   painel.innerHTML = `
-    <strong>Segurança dos seus dados</strong>
-
-    <p id="statusBackup" style="font-size:13px;margin:8px 0;">
-      Salvamento automático ativado.
-    </p>
-
-    <button type="button" id="botaoBackupIcloud"
-      style="padding:10px 14px;border:0;border-radius:8px;
-      background:#24152f;color:white;">
-      Exportar backup para iCloud / Arquivos
-    </button>
-
-    <label for="arquivoImportarBackup" style="display:block;font-size:13px;margin:12px 0 4px;">Importar backup</label>
-    <input type="file" id="arquivoImportarBackup" accept=".json,application/json" style="width:100%;padding:10px;border:1px solid #d9cedf;border-radius:8px;background:white;">
-    <p style="font-size:12px;color:#716779;margin:6px 0 0;">Restaura um arquivo backup-ds-fashion.json exportado antes. Pede confirmação e usa a senha do aplicativo.</p>
-
     <button type="button" id="botaoSairSincronizando"
-      style="display:block;margin-top:10px;padding:10px 14px;
-      border:0;border-radius:8px;background:#176b45;color:white;">
+      style="display:block;width:100%;padding:14px;
+      border:0;border-radius:999px;background:#176b45;color:white;
+      font-weight:bold;font-size:15px;">
       Sair e sincronizar com a nuvem
     </button>
 
     <p id="statusSaidaNuvem"
-      style="font-size:13px;margin:8px 0 0;">
+      style="font-size:13px;margin:8px 0 0;text-align:center;color:#716779;">
     </p>
   `;
 
-  const nav = $('aplicativo').querySelector('nav');
+  const banner = document.querySelector('#inicio .banner');
 
-  if (nav) {
-    nav.parentNode.insertBefore(painel, nav);
+  if (banner) {
+    banner.parentNode.insertBefore(painel, banner.nextSibling);
   } else {
     $('aplicativo').prepend(painel);
   }
 
-  // Mantém a exportação manual original.
-  $('botaoBackupIcloud').addEventListener('click', exportarBackup);
-  const campoImportar = $('arquivoImportarBackup');
-  if (campoImportar) campoImportar.addEventListener('change', importarBackup);
-
-  // Novo botão para sincronizar e bloquear o aplicativo.
+  // Botão para sincronizar e bloquear o aplicativo.
   $('botaoSairSincronizando').addEventListener(
     'click',
     sincronizarESair
   );
-
-  atualizarStatusBackup();
 }
 
 function atualizarStatusBackup() {
