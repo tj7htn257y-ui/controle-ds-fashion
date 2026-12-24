@@ -26,8 +26,8 @@ let alteracoesLocaisPendentes = false;
 let conflitoNuvem = false;
 let canalRealtimeNuvem = null;
 let usuarioNuvemId = null;
-let aplicativoAberto = false; // v31: aberto após login na nuvem (sem senha do app)
-let migracaoPendente = null; // v31: migração única da senha antiga
+let aplicativoAberto = false; // v32: aberto após login na nuvem (sem senha do app)
+let migracaoPendente = null; // v32: migração única da senha antiga
 
 function chaveRevisaoNuvem(userId) {
   return 'ds-fashion-cloud-revision:' + String(userId || '');
@@ -97,7 +97,7 @@ function limparConflitoNuvem() {
 
 
 /* =========================================
-   v31 — REGISTRO SIMPLES (SEM SENHA DO APP)
+   v32 — REGISTRO SIMPLES (SEM SENHA DO APP)
    O acesso é só e-mail + senha da conta (nuvem). Os dados ficam
    guardados em formato simples (plain), local e na nuvem, na mesma
    tabela/colunas: password_metadata = {plain:true, versao:31} e
@@ -608,7 +608,7 @@ async function obterRegistroNuvem() {
 }
 
 /*
-  v31 — depois do login na nuvem (e-mail + senha da conta):
+  v32 — depois do login na nuvem (e-mail + senha da conta):
   - dados locais já simples: abre e sincroniza (conflitos preservados);
   - dados locais ou da nuvem ainda criptografados com a senha antiga
     do aplicativo: pede essa senha UMA última vez (migração), abre os
@@ -1241,7 +1241,7 @@ async function carregarDados() {
 }
 
 /* =========================================
-   ACESSO (v31: só e-mail + senha da conta)
+   ACESSO (v32: só e-mail + senha da conta)
 ========================================= */
 
 async function entrarNoAplicativo(sincronizar = true) {

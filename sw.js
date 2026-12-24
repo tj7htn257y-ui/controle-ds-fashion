@@ -1,10 +1,10 @@
 'use strict';
 
-const CACHE = 'ds-fashion-v31';
+const CACHE = 'ds-fashion-v32';
 const FILES = [
   './',
   './index.html',
-  './app.js?v=31',
+  './app.js?v=32',
   './icon-192.png',
   './icon-512.png',
   './manifest.json',
