@@ -22,6 +22,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe 
 header{background:rgba(242,242,247,.85);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);padding:calc(18px + env(safe-area-inset-top)) 20px 8px;text-align:left;max-width:1050px;margin:auto}
 header h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.5px}
 header p{margin:2px 0 0;color:var(--cinza);font-size:15px}
+header .saudacao-usuario{margin-top:8px;color:var(--roxo);font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.painel-nome-usuario button{margin-top:10px}
 main{max-width:1050px;margin:auto;padding:10px 16px calc(96px + env(safe-area-inset-bottom))}
 .card{background:var(--card);padding:20px;border-radius:var(--raio);margin-bottom:16px;box-shadow:var(--sombra)}
 h2{margin:0 0 6px;font-size:22px;font-weight:700;letter-spacing:-.3px}
@@ -106,7 +108,7 @@ nav button{font-size:10px}
 .rodape-app{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:28px 12px 6px}
 .rodape-app a{color:inherit;text-decoration:underline}
 @media print{
- header,nav,form,#painelBackup,.card section .acoes,button{display:none!important}
+ header,nav,form,#painelBackup,#painelNomeUsuario,.card section .acoes,button{display:none!important}
  body{background:white}
  main{padding:0}
  .card{box-shadow:none}
@@ -122,6 +124,7 @@ nav button{font-size:10px}
 <header>
 <h1>Controle DS Fashion</h1>
 <p>Gestão inteligente das suas lojas</p>
+<p id="saudacaoUsuario" class="saudacao-usuario oculto" aria-live="polite"></p>
 </header>
 
 <main>
@@ -165,6 +168,16 @@ nav button{font-size:10px}
 <button onclick="abrirSecao('vendas',this)">Vendas</button>
 <button onclick="abrirSecao('historico',this)">Histórico</button>
 </nav>
+
+<section id="painelNomeUsuario" class="card painel-nome-usuario oculto">
+<h2>Como podemos te chamar?</h2>
+<p class="aviso">Informe seu nome uma única vez para aparecer no topo do aplicativo. Ele fica salvo neste aparelho, vinculado somente a esta conta.</p>
+<form id="formNomeUsuario">
+<label for="nomeUsuario">Seu nome</label>
+<input id="nomeUsuario" autocomplete="name" maxlength="60" placeholder="Digite seu nome">
+<button type="submit">Salvar nome</button>
+</form>
+</section>
 
 <section id="inicio" class="secao ativa">
 <div class="banner">
@@ -560,7 +573,7 @@ nav button{font-size:10px}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=34"></script>
+<script src="./app.js?v=35"></script>
 <script>
 function irPara(id, indice) {
   abrirSecao(id, document.querySelectorAll('nav button')[indice]);

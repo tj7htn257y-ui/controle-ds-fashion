@@ -1,8 +1,29 @@
-# Controle DS Fashion — v34
+# Controle DS Fashion — v35
 
 Controle de loja virtual (Roupas e Joias): clientes, produtos, vendas,
 dívidas, pagamentos, ranking anual e painéis por loja, em PWA instalável
 no celular.
+
+## Novidade da v35 — "Bem-vindo, [nome]" no topo
+
+Quando a pessoa está logada, o topo do aplicativo mostra
+"Bem-vindo, [nome]" (em todas as telas internas; sem login, nada
+aparece). Nenhum nome fica fixo no código:
+
+- se a conta Supabase tiver nome salvo no perfil
+  (`user_metadata`/identidade: `full_name`, `name`, `display_name`,
+  `nome`, `nome_completo` ou `first_name`), é esse nome que aparece;
+- se não tiver, aparece uma única vez um campo simples
+  "Como podemos te chamar?"; o nome digitado fica salvo **só neste
+  aparelho**, numa chave vinculada ao uid da conta
+  (`ds-fashion-nome-usuario:<uid>`), então outra conta no mesmo
+  aparelho não vê nem mistura esse nome.
+
+Nada é gravado no Supabase por essa novidade: nenhuma tabela é lida
+ou alterada (a tabela do Registro PM, no mesmo projeto, fica
+intacta), e dados, login, sincronização, rodapé completo em todas as
+páginas e exclusão de conta continuam como na v34 — a exclusão apaga
+também o nome salvo neste aparelho, junto com os dados locais.
 
 ## Novidade da v34 — rodapé em todas as telas
 

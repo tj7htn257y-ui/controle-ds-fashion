@@ -332,6 +332,150 @@ function elementoExiste(id) {
 }
 
 /* =========================================
+   v35 — SAUDAÇÃO COM O NOME DE QUEM ENTROU
+   No topo, só com login: "Bem-vindo, [nome]".
+   1) Se a conta Supabase tiver nome no perfil
+      (user_metadata/identidade), usa esse nome.
+   2) Se não tiver, pede o nome uma única vez num campo
+      simples e guarda SÓ neste aparelho, numa chave
+      vinculada ao uid (ou, sem uid, ao e-mail) da conta:
+      outra conta no mesmo aparelho não vê nem mistura
+      esse nome, e sem login nada é mostrado.
+   Nada é gravado no Supabase por esta função: nenhuma
+   tabela é lida ou alterada (a do Registro PM, no mesmo
+   projeto, fica intacta), e a sincronização não muda.
+   A chave começa com "ds-fashion-", então a exclusão de
+   conta apaga esse nome junto com os dados locais.
+========================================= */
+
+let contaSaudacaoAtual = null; // { id, email } da conta logada agora
+let geracaoSaudacao = 0; // evita resposta antiga sobrescrever a atual
+
+function limparNomeUsuario(valor) {
+  if (typeof valor !== 'string') return '';
+  const nome = valor.trim().replace(/\s+/g, ' ').slice(0, 60);
+  // E-mail não é nome: nunca saudar com o endereço da conta.
+  return nome && !nome.includes('@') ? nome : '';
+}
+
+function nomeDoPerfilSupabase(usuario) {
+  if (!usuario || typeof usuario !== 'object') return '';
+  const campos = ['full_name', 'name', 'display_name', 'nome', 'nome_completo', 'first_name'];
+  const fontes = [usuario.user_metadata];
+  if (Array.isArray(usuario.identities)) {
+    usuario.identities.forEach(identidade => {
+      if (identidade) fontes.push(identidade.identity_data);
+    });
+  }
+  for (const fonte of fontes) {
+    if (!fonte || typeof fonte !== 'object') continue;
+    for (const campo of campos) {
+      const nome = limparNomeUsuario(fonte[campo]);
+      if (nome) return nome;
+    }
+  }
+  return '';
+}
+
+function chaveNomeUsuario(usuario) {
+  if (!usuario) return null;
+  if (usuario.id) return 'ds-fashion-nome-usuario:' + String(usuario.id);
+  const email = String(usuario.email || '').trim().toLowerCase();
+  return email ? 'ds-fashion-nome-usuario:email:' + email : null;
+}
+
+function nomeSalvoLocalmente(usuario) {
+  const chave = chaveNomeUsuario(usuario);
+  if (!chave) return '';
+  try { return limparNomeUsuario(localStorage.getItem(chave) || ''); }
+  catch (e) { return ''; }
+}
+
+function ocultarSaudacaoUsuario() {
+  geracaoSaudacao++;
+  contaSaudacaoAtual = null;
+  if ($('saudacaoUsuario')) {
+    $('saudacaoUsuario').textContent = '';
+    $('saudacaoUsuario').classList.add('oculto');
+  }
+  if ($('painelNomeUsuario')) $('painelNomeUsuario').classList.add('oculto');
+  if ($('nomeUsuario')) $('nomeUsuario').value = '';
+}
+
+function mostrarSaudacaoUsuario(usuario) {
+  const nome = nomeDoPerfilSupabase(usuario) || nomeSalvoLocalmente(usuario);
+  if ($('saudacaoUsuario')) {
+    $('saudacaoUsuario').textContent = nome ? 'Bem-vindo, ' + nome : '';
+    $('saudacaoUsuario').classList.toggle('oculto', !nome);
+  }
+  if ($('painelNomeUsuario')) {
+    // Sem nome no perfil nem salvo neste aparelho: campo uma vez.
+    $('painelNomeUsuario').classList.toggle('oculto', !!nome);
+  }
+  return nome;
+}
+
+async function atualizarSaudacaoUsuario() {
+  if (!aplicativoAberto || !supabaseClient) {
+    ocultarSaudacaoUsuario();
+    return;
+  }
+  const geracao = ++geracaoSaudacao;
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (geracao !== geracaoSaudacao) return;
+  const usuarioSessao = !error && data && data.session ? data.session.user : null;
+  if (!aplicativoAberto || !usuarioSessao) {
+    ocultarSaudacaoUsuario();
+    return;
+  }
+  contaSaudacaoAtual = { id: usuarioSessao.id || null, email: usuarioSessao.email || null };
+  mostrarSaudacaoUsuario(usuarioSessao);
+
+  // Confirma o perfil atual no Supabase (a sessão pode estar
+  // desatualizada). Só leitura da própria conta; se falhar
+  // (ex.: sem rede), fica o que a sessão/local já mostraram.
+  try {
+    const { data: dadosUsuario } = await supabaseClient.auth.getUser();
+    if (geracao !== geracaoSaudacao || !aplicativoAberto) return;
+    const usuarioAtual = dadosUsuario ? dadosUsuario.user : null;
+    if (usuarioAtual && usuarioAtual.id === usuarioSessao.id) {
+      contaSaudacaoAtual = { id: usuarioAtual.id || null, email: usuarioAtual.email || null };
+      mostrarSaudacaoUsuario(usuarioAtual);
+    }
+  } catch (e) { /* mantém a saudação da sessão/local */ }
+}
+
+async function salvarNomeUsuario(evento) {
+  if (evento) evento.preventDefault();
+  if (!aplicativoAberto || !supabaseClient || !contaSaudacaoAtual) return;
+
+  const nome = limparNomeUsuario($('nomeUsuario') ? $('nomeUsuario').value : '');
+  if (!nome) {
+    alert('Digite seu nome para salvar.');
+    if ($('nomeUsuario')) $('nomeUsuario').focus();
+    return;
+  }
+
+  // Reconfere a sessão antes de gravar: o nome só pode ir para a
+  // chave da conta que está logada neste momento.
+  const { data, error } = await supabaseClient.auth.getSession();
+  const usuario = !error && data && data.session ? data.session.user : null;
+  if (!usuario || (contaSaudacaoAtual.id && usuario.id !== contaSaudacaoAtual.id)) {
+    await atualizarSaudacaoUsuario();
+    return;
+  }
+
+  const chave = chaveNomeUsuario(usuario);
+  if (!chave) return;
+  try { localStorage.setItem(chave, nome); } catch (e) {
+    alert('Não foi possível salvar o nome neste aparelho.');
+    return;
+  }
+  contaSaudacaoAtual = { id: usuario.id || null, email: usuario.email || null };
+  mostrarSaudacaoUsuario(usuario);
+}
+
+/* =========================================
    SUPABASE
 ========================================= */
 
@@ -368,6 +512,7 @@ function atualizarBotoesNuvem() {
         'Conta conectada. A sincronização está disponível.'
       );
     } else {
+      ocultarSaudacaoUsuario();
       mostrarStatusNuvem(
         'Entre com seu e-mail e sua senha para acessar o aplicativo.'
       );
@@ -464,6 +609,7 @@ function iniciarSupabase() {
     }
 
     if (evento === 'SIGNED_OUT') {
+      ocultarSaudacaoUsuario();
       if (canalRealtimeNuvem) supabaseClient.removeChannel(canalRealtimeNuvem);
       canalRealtimeNuvem = null;
       usuarioNuvemId = null;
@@ -609,6 +755,7 @@ async function sairNuvem() {
   }
 
   aplicativoAberto = false;
+  ocultarSaudacaoUsuario();
   $('aplicativo').classList.add('oculto');
   $('telaAcesso').classList.remove('oculto');
   atualizarBotoesNuvem();
@@ -1310,6 +1457,8 @@ async function entrarNoAplicativo(sincronizar = true) {
   criarPainelBackup();
   atualizarTudo();
   atualizarBotoesNuvem();
+  // Saudação no topo (v35), sem travar a abertura/sincronização.
+  atualizarSaudacaoUsuario().catch(erro => console.error('Falha na saudação:', erro));
 
   if (sincronizar && supabaseClient) {
     const { data } = await supabaseClient.auth.getSession();
@@ -1322,6 +1471,7 @@ function bloquearAplicativo(confirmar = true) {
 
   aplicativoAberto = false;
   clienteDetalhadoId = null;
+  ocultarSaudacaoUsuario();
 
   $('aplicativo').classList.add('oculto');
   $('telaAcesso').classList.remove('oculto');
@@ -3484,6 +3634,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('botaoCriarContaNuvem').addEventListener('click', criarContaNuvem);
   $('botaoEsqueciSenha').addEventListener('click', esqueciMinhaSenha);
   $('botaoSairNuvem').addEventListener('click', sairNuvem);
+  if ($('formNomeUsuario')) $('formNomeUsuario').addEventListener('submit', salvarNomeUsuario);
   if ($('botaoMigrar')) $('botaoMigrar').addEventListener('click', executarMigracao);
   if ($('botaoContinuarConectado')) {
     $('botaoContinuarConectado').addEventListener('click', () => aposLoginNuvem());
@@ -3533,6 +3684,9 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizarObjetoDados,
     descriptografarRegistroAntigo,
     derivarChave,
+    limparNomeUsuario,
+    nomeDoPerfilSupabase,
+    chaveNomeUsuario,
     META_SIMPLES
   };
 }
