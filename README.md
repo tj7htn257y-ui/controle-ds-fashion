@@ -1,8 +1,27 @@
-# Controle DS Fashion — v33
+# Controle DS Fashion — v34
 
 Controle de loja virtual (Roupas e Joias): clientes, produtos, vendas,
 dívidas, pagamentos, ranking anual e painéis por loja, em PWA instalável
 no celular.
+
+## Novidade da v34 — rodapé em todas as telas
+
+O rodapé completo "Desenvolvido e mantido por Wandré Verdelho dos
+Santos · Dados criptografados · Privacidade · Excluir conta" agora
+fica no final de todas as telas do aplicativo: tela de acesso e,
+dentro do app, Início, Painel, Clientes, Produtos, Vendas e
+Histórico (rodapé único após o card "Sair do aplicativo", que aparece
+em todas as telas internas). **Privacidade** e **Excluir conta**
+continuam clicáveis, e a exclusão de conta ativa da v33 foi
+preservada sem alteração. As páginas `privacidade.html` e
+`excluir-conta.html` mantêm o mesmo rodapé completo.
+
+Na impressão do resumo do mês (relatório/PDF), o rodapé sai somente
+como "Desenvolvido e mantido por Wandré Verdelho dos Santos", sem
+"Dados criptografados", "Privacidade" nem "Excluir conta".
+
+Dados, login e sincronização não mudaram; nenhuma tabela do Supabase
+foi tocada (a tabela do Registro PM, no mesmo projeto, fica intacta).
 
 ## Novidade da v33 — rodapé, privacidade e excluir conta
 

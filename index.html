@@ -103,12 +103,17 @@ nav button{font-size:10px}
  header h1{font-size:28px}
  .card{padding:18px}
 }
+.rodape-app{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:28px 12px 6px}
+.rodape-app a{color:inherit;text-decoration:underline}
 @media print{
  header,nav,form,#painelBackup,.card section .acoes,button{display:none!important}
  body{background:white}
  main{padding:0}
  .card{box-shadow:none}
  #historico{display:block!important}
+ .rodape-app{display:none!important}
+ .rodape-principal{display:block!important;color:#555}
+ .rodape-principal .rodape-extra{display:none!important}
 }
 </style>
 </head>
@@ -148,6 +153,7 @@ nav button{font-size:10px}
 </div>
 
 <p class="aviso">O acesso é só com e-mail e senha da conta. Se esquecer a senha, toque em “Esqueci minha senha” para receber o link de recuperação no seu e-mail. Os dados sincronizam com a nuvem e abrem em qualquer aparelho com a mesma conta.</p>
+<footer class="rodape-app">Desenvolvido e mantido por Wandré Verdelho dos Santos<span class="rodape-extra"> · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></span></footer>
 </section>
 
 <div id="aplicativo" class="oculto">
@@ -183,7 +189,6 @@ nav button{font-size:10px}
 <button type="button" class="tile" onclick="irPara('vendas',4)"><span class="icone ic-verde">🛒</span><strong>Lançar vendas</strong><span>Nova venda</span></button>
 <button type="button" class="tile" onclick="irPara('historico',5)"><span class="icone ic-rosa">📊</span><strong>Histórico</strong><span>Vendas e resumo</span></button>
 </div>
-<footer style="text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:28px 12px 6px">Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html" style="color:inherit;text-decoration:underline">Privacidade</a> · <a href="./excluir-conta.html" style="color:inherit;text-decoration:underline">Excluir conta</a></footer>
 </section>
 
 <section id="geral" class="card secao">
@@ -550,11 +555,12 @@ nav button{font-size:10px}
 <button class="secundario" onclick="bloquearAplicativo()">Sair do aplicativo</button>
 <p class="aviso">Os dados serão armazenados neste aparelho e, quando conectado à conta, sincronizados com segurança com a nuvem. Mantenha também seus backups periódicos.</p>
 </section>
+<footer class="rodape-app rodape-principal">Desenvolvido e mantido por Wandré Verdelho dos Santos<span class="rodape-extra"> · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></span></footer>
 </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=33"></script>
+<script src="./app.js?v=34"></script>
 <script>
 function irPara(id, indice) {
   abrirSecao(id, document.querySelectorAll('nav button')[indice]);

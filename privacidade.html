@@ -18,7 +18,8 @@ p,li{font-size:16px}
 a{color:#7b2d8b}
 .voltar{display:inline-block;margin-bottom:16px;text-decoration:none;font-weight:600}
 footer{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:24px 12px 6px}
-footer a{color:inherit}
+footer a{color:inherit;text-decoration:underline}
+@media print{footer .rodape-extra{display:none!important}}
 </style>
 </head>
 <body>
@@ -72,7 +73,7 @@ publicidade.</p>
 <h2>Excluir sua conta e seus dados</h2>
 <p>Você pode excluir a conta quando quiser, sem precisar pedir para
 ninguém: no aplicativo, toque em <strong>Excluir conta</strong> no
-rodapé da primeira página (Início) ou abra a página
+rodapé de qualquer tela do aplicativo ou abra a página
 <a href="./excluir-conta.html">Excluir conta</a>. A exclusão pede a sua
 senha e a palavra EXCLUIR, apaga os dados da nuvem e os dados guardados
 neste aparelho, e não tem volta. Cópias em outros aparelhos e arquivos
@@ -83,7 +84,7 @@ naqueles lugares.</p>
 <p>Dúvidas sobre privacidade ou sobre os seus dados:
 <a href="mailto:wandrevs3@gmail.com">wandrevs3@gmail.com</a>.</p>
 </div>
-<footer>Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></footer>
+<footer class="rodape-app">Desenvolvido e mantido por Wandré Verdelho dos Santos<span class="rodape-extra"> · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></span></footer>
 </main>
 </body>
 </html>

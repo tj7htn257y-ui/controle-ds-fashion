@@ -28,7 +28,8 @@ button:disabled{opacity:.4}
 #mensagem.ok{color:#248a3d;font-weight:600}
 .oculto{display:none!important}
 footer{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:24px 12px 6px}
-footer a{color:inherit}
+footer a{color:inherit;text-decoration:underline}
+@media print{footer .rodape-extra{display:none!important}}
 </style>
 </head>
 <body>
@@ -80,7 +81,7 @@ da conta nele para ele não tentar sincronizar de novo.
 da conta pedindo a exclusão. Veja também a página de
 <a href="./privacidade.html">Privacidade</a>.</p>
 </div>
-<footer>Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></footer>
+<footer class="rodape-app">Desenvolvido e mantido por Wandré Verdelho dos Santos<span class="rodape-extra"> · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></span></footer>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
