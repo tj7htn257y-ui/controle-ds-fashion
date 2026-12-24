@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<meta name="description" content="Como excluir sua conta e seus dados do Controle DS Fashion.">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<title>Excluir conta — Controle DS Fashion</title>
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;background:#f2f2f7;color:#1c1c1e;line-height:1.6}
+main{max-width:720px;margin:auto;padding:28px 20px 60px}
+.card{background:#fff;border-radius:20px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.05)}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:-.4px}
+h2{font-size:19px;margin:26px 0 6px}
+p,li{font-size:16px}
+.mut{color:#8e8e93;font-size:14px}
+a{color:#7b2d8b}
+.voltar{display:inline-block;margin-bottom:16px;text-decoration:none;font-weight:600}
+label{display:block;font-size:13px;font-weight:600;color:#8e8e93;text-transform:uppercase;letter-spacing:.4px;margin-top:16px}
+input{width:100%;box-sizing:border-box;padding:13px 14px;border:0;border-radius:12px;font-size:16px;margin:6px 0 4px;background:#f2f2f7;color:#1c1c1e;font-family:inherit}
+input:focus{outline:2px solid #d70015;outline-offset:-2px;background:#fff}
+button{border:0;border-radius:999px;padding:14px 20px;width:100%;margin-top:18px;background:#d70015;color:#fff;font-weight:700;font-size:16px;cursor:pointer;font-family:inherit;min-height:52px}
+button:disabled{opacity:.4}
+.aviso{background:#ffe9eb;border-radius:14px;padding:14px 16px;font-size:15px}
+#mensagem{font-size:15px;margin:14px 0 0;white-space:pre-line}
+#mensagem.erro{color:#d70015}
+#mensagem.ok{color:#248a3d;font-weight:600}
+.oculto{display:none!important}
+footer{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:24px 12px 6px}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<a class="voltar" href="./">← Voltar ao aplicativo</a>
+<div class="card">
+<h1>Excluir conta</h1>
+<p class="mut">Controle DS Fashion</p>
+
+<p>Você pode excluir sua conta e apagar seus dados quando quiser,
+direto por esta página. Não precisa enviar e-mail nem pedir para
+ninguém.</p>
+
+<div class="aviso">
+<strong>Isso não tem volta.</strong> Ao confirmar, são apagados:
+<ul>
+<li>todos os seus lançamentos na nuvem (clientes, produtos, vendas e
+pagamentos);</li>
+<li>os dados do aplicativo guardados <strong>neste aparelho</strong>;</li>
+<li>e, quando a função de exclusão estiver instalada no servidor, o
+seu login (e-mail e senha) também.</li>
+</ul>
+Cópias em <strong>outros aparelhos</strong> e arquivos de backup que
+você tenha exportado não são apagados daqui — apague-os naqueles
+lugares. Se outro aparelho continuar conectado com a mesma conta, saia
+da conta nele para ele não tentar sincronizar de novo.
+</div>
+
+<h2>Confirmar a exclusão</h2>
+<p id="contaConectada" class="mut">Verificando se há uma conta conectada neste aparelho…</p>
+
+<div id="campoEmail">
+<label for="email">E-mail da conta</label>
+<input id="email" type="email" autocomplete="username" placeholder="Seu e-mail">
+</div>
+
+<label for="senha">Senha da conta</label>
+<input id="senha" type="password" autocomplete="current-password" placeholder="Sua senha">
+
+<label for="confirmacao">Digite EXCLUIR para confirmar</label>
+<input id="confirmacao" type="text" autocomplete="off" autocapitalize="characters" placeholder="EXCLUIR">
+
+<button id="botaoExcluir" type="button" disabled>Excluir minha conta e meus dados</button>
+<p id="mensagem" role="status"></p>
+
+<h2>Prefere pedir por e-mail?</h2>
+<p>Se não conseguir excluir por aqui, escreva para
+<a href="mailto:wandrevs3@gmail.com">wandrevs3@gmail.com</a> do e-mail
+da conta pedindo a exclusão. Veja também a página de
+<a href="./privacidade.html">Privacidade</a>.</p>
+</div>
+<footer>Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+'use strict';
+
+/* v33 — exclusão de conta do Controle DS Fashion.
+   Confirmação forte: senha da conta (revalidada no servidor) +
+   digitar EXCLUIR + confirmação final.
+   Apaga SOMENTE o registro desta conta na tabela ds_fashion_cloud e
+   os dados locais deste aparelho. Nenhuma outra tabela é tocada.
+   Se a função delete_my_ds_fashion_account estiver instalada no
+   Supabase (arquivo sql-exclusao-conta-ds-fashion.sql), ela apaga
+   também o login; sem ela, os dados são apagados, a sessão é
+   encerrada e a página avisa, sem rodeio, que o login continua
+   existindo. Senha errada ou qualquer falha: nada é apagado. */
+
+const SUPABASE_URL = 'https://prufsnmbdiiuvdtczuqj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_IN5G1_tyftVkbKwgXViaoQ_1LxzmB1S';
+const TABELA_NUVEM = 'ds_fashion_cloud';
+const CHAVE_CONTA_EXCLUIDA = 'ds-fashion-conta-excluida';
+
+const $ = id => document.getElementById(id);
+let cliente = null;
+let contaConectada = null; // { id, email } da sessão já aberta neste aparelho
+
+function dizer(texto, tipo) {
+  const m = $('mensagem');
+  m.textContent = texto;
+  m.className = tipo || '';
+}
+
+function atualizarBotao() {
+  const emailOk = contaConectada || $('email').value.trim().length > 3;
+  $('botaoExcluir').disabled = !(
+    emailOk &&
+    $('senha').value.length > 0 &&
+    $('confirmacao').value.trim() === 'EXCLUIR'
+  );
+}
+
+function apagarDadosLocais(userId) {
+  /* Trava primeiro: se o aplicativo estiver aberto em outra aba,
+     ele não salva nem reenvia os dados que estão sendo apagados. */
+  try { localStorage.setItem(CHAVE_CONTA_EXCLUIDA, userId); } catch (e) {}
+  try {
+    const chaves = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const chave = localStorage.key(i);
+      if (chave && chave.startsWith('ds-fashion-') && chave !== CHAVE_CONTA_EXCLUIDA) {
+        chaves.push(chave);
+      }
+    }
+    chaves.forEach(chave => localStorage.removeItem(chave));
+  } catch (e) {}
+  try {
+    const chaves = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const chave = sessionStorage.key(i);
+      if (chave && chave.startsWith('ds-fashion-')) chaves.push(chave);
+    }
+    chaves.forEach(chave => sessionStorage.removeItem(chave));
+  } catch (e) {}
+}
+
+function apagarSessaoLocal() {
+  try {
+    const chaves = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const chave = localStorage.key(i);
+      if (chave && chave.startsWith('sb-') && chave.endsWith('-auth-token')) {
+        chaves.push(chave);
+      }
+    }
+    chaves.forEach(chave => localStorage.removeItem(chave));
+  } catch (e) {}
+}
+
+async function excluirConta() {
+  const senha = $('senha').value;
+  const email = contaConectada ? contaConectada.email : $('email').value.trim();
+
+  if ($('confirmacao').value.trim() !== 'EXCLUIR') {
+    dizer('Digite EXCLUIR, em letras maiúsculas, para confirmar.', 'erro');
+    return;
+  }
+  if (!email || !senha) {
+    dizer('Informe o e-mail e a senha da conta.', 'erro');
+    return;
+  }
+  if (!confirm(
+    'Excluir sua conta e apagar todos os seus dados da nuvem e deste aparelho?\n\n' +
+    'Isso não tem volta.'
+  )) return;
+
+  const botao = $('botaoExcluir');
+  botao.disabled = true;
+  botao.textContent = 'Excluindo…';
+  dizer('Conferindo sua senha…');
+
+  try {
+    if (!cliente) throw new Error('A conexão com o servidor não foi inicializada. Verifique a internet e tente de novo.');
+
+    /* 1) Revalida a senha no servidor e garante que é a conta certa. */
+    const { data: reauth, error: erroReauth } = await cliente.auth
+      .signInWithPassword({ email, password: senha });
+    if (erroReauth || !reauth || !reauth.user) {
+      throw new Error('Senha incorreta. Nada foi apagado.');
+    }
+    const userId = reauth.user.id;
+    if (contaConectada && contaConectada.id !== userId) {
+      throw new Error('A senha não confere com a conta conectada neste aparelho. Nada foi apagado.');
+    }
+
+    /* 2) Tenta a função do servidor que apaga dados + login.
+       Ela só mexe na tabela ds_fashion_cloud e no login desta conta. */
+    let loginExcluido = false;
+    dizer('Apagando seus dados da nuvem…');
+    try {
+      const { error: erroRpc } = await cliente.rpc('delete_my_ds_fashion_account');
+      if (!erroRpc) loginExcluido = true;
+    } catch (e) { /* função ainda não instalada: segue pelo cliente */ }
+
+    if (!loginExcluido) {
+      /* 3) Sem a função: apaga o registro desta conta na
+         ds_fashion_cloud e confere que ele sumiu de verdade. */
+      const { error: erroDelete } = await cliente
+        .from(TABELA_NUVEM)
+        .delete()
+        .eq('user_id', userId);
+      if (erroDelete) {
+        throw new Error('Não foi possível apagar seus dados da nuvem agora (' +
+          erroDelete.message + '). Nada foi apagado neste aparelho. ' +
+          'Tente de novo com internet ou peça a exclusão pelo e-mail de contato abaixo.');
+      }
+      const { data: resto, error: erroCheck } = await cliente
+        .from(TABELA_NUVEM)
+        .select('user_id')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (erroCheck) throw erroCheck;
+      if (resto) {
+        throw new Error('Seus dados ainda estão na nuvem: o servidor ainda não ' +
+          'permite a exclusão por esta página (função de exclusão não instalada). ' +
+          'Nada foi apagado neste aparelho. Peça a exclusão pelo e-mail de contato abaixo.');
+      }
+    }
+
+    /* 4) Dados da nuvem apagados: apaga os deste aparelho e sai. */
+    apagarDadosLocais(userId);
+    try { await cliente.auth.signOut(); } catch (e) {}
+    apagarSessaoLocal();
+    $('senha').value = '';
+    $('confirmacao').value = '';
+    contaConectada = null;
+    $('contaConectada').textContent = 'Nenhuma conta conectada neste aparelho.';
+    $('campoEmail').classList.remove('oculto');
+
+    if (loginExcluido) {
+      dizer('Conta excluída. Seus dados foram apagados da nuvem e deste ' +
+        'aparelho, e o seu login também foi apagado. Obrigado por usar o ' +
+        'Controle DS Fashion.', 'ok');
+    } else {
+      dizer('Seus dados foram apagados da nuvem e deste aparelho e a sessão ' +
+        'foi encerrada.\n\nSendo direto: o seu login (e-mail e senha) ainda ' +
+        'existe no servidor, porque a função que apaga o login ainda não ' +
+        'está instalada. Se você entrar de novo com esse e-mail e senha, a ' +
+        'conta abre vazia, sem nenhum dado. Para apagar também o login, ' +
+        'peça pelo e-mail de contato abaixo.', 'ok');
+    }
+  } catch (erro) {
+    dizer(erro.message || 'Não foi possível excluir a conta. Nada foi apagado.', 'erro');
+  } finally {
+    botao.textContent = 'Excluir minha conta e meus dados';
+    atualizarBotao();
+  }
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  ['email', 'senha', 'confirmacao'].forEach(id =>
+    $(id).addEventListener('input', atualizarBotao));
+  $('botaoExcluir').addEventListener('click', excluirConta);
+
+  if (!window.supabase) {
+    $('contaConectada').textContent = 'Não foi possível carregar a conexão com o servidor. Verifique a internet e recarregue a página.';
+    return;
+  }
+  cliente = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  try {
+    const { data } = await cliente.auth.getSession();
+    if (data && data.session && data.session.user) {
+      contaConectada = { id: data.session.user.id, email: data.session.user.email };
+      $('contaConectada').textContent =
+        'Conta conectada neste aparelho: ' + contaConectada.email +
+        '. É esta conta que será excluída.';
+      $('campoEmail').classList.add('oculto');
+    } else {
+      $('contaConectada').textContent =
+        'Nenhuma conta conectada neste aparelho. Informe o e-mail e a senha ' +
+        'da conta que você quer excluir — a entrada é só para confirmar a exclusão.';
+      try {
+        const ultimo = localStorage.getItem('ds-fashion-last-email');
+        if (ultimo) $('email').value = ultimo;
+      } catch (e) {}
+    }
+  } catch (e) {
+    $('contaConectada').textContent =
+      'Informe o e-mail e a senha da conta que você quer excluir.';
+  }
+  atualizarBotao();
+});
+</script>
+</body>
+</html>

@@ -39,6 +39,37 @@ function chavePendenciaNuvem(userId) {
 
 const CHAVE_PENDENCIA_LOCAL = 'ds-fashion-cloud-pending-local';
 
+/* v33 — exclusão de conta (página excluir-conta.html).
+   Ao excluir, a página grava o id da conta excluída nesta chave e
+   apaga os dados locais. Se o aplicativo estiver aberto em outra
+   aba/aparelho deste navegador, esta trava impede que ele salve ou
+   reenvie os dados apagados para a nuvem. Num login novo (conta
+   recriada ou outra conta), a trava é removida e o app começa limpo.
+   Quem não excluir nada não é afetado. */
+const CHAVE_CONTA_EXCLUIDA = 'ds-fashion-conta-excluida';
+
+function contaExcluidaNesteAparelho() {
+  try { return localStorage.getItem(CHAVE_CONTA_EXCLUIDA); } catch (e) { return null; }
+}
+
+function apagarDadosLocaisDSFashion() {
+  try {
+    const chaves = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const chave = localStorage.key(i);
+      if (chave && chave.startsWith('ds-fashion-') && chave !== CHAVE_CONTA_EXCLUIDA) {
+        chaves.push(chave);
+      }
+    }
+    chaves.forEach(chave => localStorage.removeItem(chave));
+  } catch (e) {}
+  dados = { clientes: [], produtos: [], vendas: [], pagamentos: [] };
+  revisaoNuvem = null;
+  alteracoesLocaisPendentes = false;
+  conflitoNuvem = false;
+  envioNuvemPendente = false;
+}
+
 function salvarPendenciaNuvem(userId, pendente) {
   if (!userId) return;
   const chave = chavePendenciaNuvem(userId);
@@ -627,6 +658,15 @@ async function aposLoginNuvem() {
     return;
   }
   const sessao = sessaoData.session;
+
+  // v33: se uma conta foi excluída neste aparelho, qualquer login
+  // posterior começa limpo — apaga resíduo local da conta excluída
+  // (ex.: outra aba que salvou antes da exclusão) e remove a trava.
+  if (contaExcluidaNesteAparelho()) {
+    apagarDadosLocaisDSFashion();
+    try { localStorage.removeItem(CHAVE_CONTA_EXCLUIDA); } catch (e) {}
+  }
+
   carregarRevisaoNuvem(sessao.user.id);
   iniciarRealtimeNuvem(sessao.user.id);
 
@@ -876,6 +916,11 @@ async function enviarForcadoSilencioso() {
   const sessao = sessaoData.session;
   if (!sessao) throw new Error('Entre na conta da nuvem antes de enviar.');
 
+  // v33: conta excluída neste aparelho — nunca reenviar dados apagados.
+  if (contaExcluidaNesteAparelho()) {
+    throw new Error('Conta excluída neste aparelho. Feche e reabra o aplicativo para começar de novo.');
+  }
+
   const registro = localStorage.getItem(CHAVE_DADOS);
   if (!registro || !registroEhSimples(registro)) {
     throw new Error('Não há dados no formato novo neste aparelho para enviar.');
@@ -920,6 +965,11 @@ async function enviarDadosNuvem() {
 
   if (!aplicativoAberto) {
     throw new Error('Entre com e-mail e senha antes de sincronizar.');
+  }
+
+  // v33: conta excluída neste aparelho — nunca reenviar dados apagados.
+  if (contaExcluidaNesteAparelho()) {
+    throw new Error('Conta excluída neste aparelho. Feche e reabra o aplicativo para começar de novo.');
   }
 
   if (conflitoNuvem) {
@@ -1146,6 +1196,11 @@ async function derivarChave(senha, salt) {
 async function salvarLocalSemNuvem() {
   if (!aplicativoAberto) {
     throw new Error('Aplicativo bloqueado.');
+  }
+
+  // v33: conta excluída neste aparelho — não ressuscitar dados apagados.
+  if (contaExcluidaNesteAparelho()) {
+    throw new Error('Conta excluída neste aparelho. Feche e reabra o aplicativo para começar de novo.');
   }
 
   const registro = criarRegistroSimples(dados);

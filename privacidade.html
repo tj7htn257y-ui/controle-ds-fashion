@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<meta name="description" content="Política de privacidade do Controle DS Fashion.">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<title>Privacidade — Controle DS Fashion</title>
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;background:#f2f2f7;color:#1c1c1e;line-height:1.6}
+main{max-width:720px;margin:auto;padding:28px 20px 60px}
+.card{background:#fff;border-radius:20px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.05)}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:-.4px}
+h2{font-size:19px;margin:26px 0 6px}
+p,li{font-size:16px}
+.mut{color:#8e8e93;font-size:14px}
+a{color:#7b2d8b}
+.voltar{display:inline-block;margin-bottom:16px;text-decoration:none;font-weight:600}
+footer{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:24px 12px 6px}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<a class="voltar" href="./">← Voltar ao aplicativo</a>
+<div class="card">
+<h1>Privacidade</h1>
+<p class="mut">Controle DS Fashion · atualizado em 23 de dezembro de 2026</p>
+
+<p>O Controle DS Fashion é um aplicativo de controle de loja virtual
+(clientes, produtos, vendas, dívidas e pagamentos das lojas de Roupas e
+Joias), desenvolvido e mantido por Wandré Verdelho dos Santos.</p>
+
+<h2>Quais dados o aplicativo guarda</h2>
+<ul>
+<li><strong>Dados da conta:</strong> seu e-mail e a senha da conta
+(a senha fica guardada de forma protegida pelo serviço de login; o
+aplicativo não vê nem guarda a sua senha).</li>
+<li><strong>Dados que você lança:</strong> clientes (nome, telefone e
+observações), produtos, vendas, pagamentos e dívidas que você cadastra
+no aplicativo.</li>
+</ul>
+<p>O aplicativo não coleta localização, não acessa seus contatos, fotos
+ou outros aplicativos, não mostra anúncios e não vende dados.</p>
+
+<h2>Onde os dados ficam</h2>
+<ul>
+<li><strong>Neste aparelho:</strong> uma cópia dos lançamentos fica
+guardada no navegador do seu aparelho, para o aplicativo abrir rápido
+e funcionar mesmo com a conexão falhando.</li>
+<li><strong>Na nuvem:</strong> quando você está conectado à conta, os
+lançamentos sincronizam com o Supabase (tabela
+<code>ds_fashion_cloud</code>), para você abrir os mesmos dados em
+outro aparelho com a mesma conta. Cada conta só enxerga os próprios
+dados: o acesso é restrito ao dono da conta pelas regras do banco de
+dados, e a comunicação com a nuvem é feita por conexão segura
+(HTTPS).</li>
+</ul>
+<p><strong>Importante, sem rodeio:</strong> desde a versão 32 o acesso
+é só com e-mail e senha da conta — não existe mais uma senha separada
+do aplicativo criptografando os lançamentos. Ou seja: quem tiver o seu
+e-mail e a sua senha consegue entrar e ver os dados. Guarde bem a sua
+senha e não a compartilhe.</p>
+
+<h2>Com quem os dados são compartilhados</h2>
+<p>Somente com os serviços que fazem o aplicativo funcionar: o Supabase
+(login e banco de dados na nuvem) e o GitHub Pages (hospedagem das
+páginas do aplicativo). Nenhum dado é vendido ou usado para
+publicidade.</p>
+
+<h2>Excluir sua conta e seus dados</h2>
+<p>Você pode excluir a conta quando quiser, sem precisar pedir para
+ninguém: no aplicativo, toque em <strong>Excluir conta</strong> no
+rodapé da primeira página (Início) ou abra a página
+<a href="./excluir-conta.html">Excluir conta</a>. A exclusão pede a sua
+senha e a palavra EXCLUIR, apaga os dados da nuvem e os dados guardados
+neste aparelho, e não tem volta. Cópias em outros aparelhos e arquivos
+de backup que você tenha exportado precisam ser apagados por você
+naqueles lugares.</p>
+
+<h2>Contato</h2>
+<p>Dúvidas sobre privacidade ou sobre os seus dados:
+<a href="mailto:wandrevs3@gmail.com">wandrevs3@gmail.com</a>.</p>
+</div>
+<footer>Desenvolvido e mantido por Wandré Verdelho dos Santos · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></footer>
+</main>
+</body>
+</html>
