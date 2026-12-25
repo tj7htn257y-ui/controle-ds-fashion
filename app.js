@@ -3553,6 +3553,180 @@ function atualizarPainel() {
   $('quantidadeClientes').textContent = total.quantidadeClientes;
 }
 
+
+/* =========================================
+   v37 — PAINEL COM BOTÕES, PESQUISA POR
+   MÊS E PDF DO MÊS
+   A aba Painel mostra só quatro botões
+   (Roupas, Joias, Consolidado e Ranking);
+   tocar abre o conteúdo, tocar de novo
+   fecha. A pesquisa por mês soma as
+   parcelas que vencem naquele mês (mesma
+   regra do resumo do Histórico): valor
+   vendido, custo, taxa só de venda não
+   pendente e lucro real = vendido - custo
+   - taxas. O PDF usa a impressão do
+   aparelho (Salvar em PDF) e leva só o
+   crédito curto no fim. Nada aqui grava
+   dados: é só leitura do que já existe.
+========================================= */
+
+function alternarPainel(chave, forcarAbrir) {
+  const conteudo = $('conteudoPainel-' + chave);
+  const botao = $('botaoPainel-' + chave);
+  if (!conteudo || !botao) return;
+  const abrir = forcarAbrir === true ? true : !conteudo.classList.contains('aberto');
+  ['roupas', 'joias', 'consolidado', 'ranking'].forEach(outra => {
+    const c = $('conteudoPainel-' + outra);
+    const b = $('botaoPainel-' + outra);
+    if (c) c.classList.toggle('aberto', outra === chave && abrir);
+    if (b) {
+      b.classList.toggle('ativo', outra === chave && abrir);
+      b.setAttribute('aria-expanded', outra === chave && abrir ? 'true' : 'false');
+    }
+  });
+  if (abrir && chave !== 'ranking') pesquisarMesPainel(chave);
+}
+
+function irParaPainel(chave) {
+  abrirSecao('geral', document.querySelectorAll('nav button')[1]);
+  alternarPainel(chave, true);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function tituloEscopoMes(escopo) {
+  if (escopo === 'roupas') return 'Loja de Roupas';
+  if (escopo === 'joias') return 'Loja de Joias';
+  return 'Painel consolidado — as duas lojas';
+}
+
+function nomeMesAno(mes) {
+  const nomes = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const partes = String(mes || '').split('-');
+  if (partes.length !== 2) return mes || '';
+  return (nomes[Number(partes[1]) - 1] || partes[1]) + ' de ' + partes[0];
+}
+
+function resumoMesEscopo(escopo, mes) {
+  const lojas = escopo === 'consolidado' ? ['roupas', 'joias'] : [escopo];
+  const porLoja = {};
+  const lancamentos = [];
+  lojas.forEach(loja => {
+    let vendidoCent = 0, custoCent = 0, taxaCent = 0;
+    dados.vendas
+      .filter(v => v.loja === loja)
+      .forEach(v => {
+        const parc = parcelasNoMes(v, mes);
+        if (!parc.quantidade) return;
+        const taxa = vendaPendente(v) ? 0 : parc.taxaCent;
+        vendidoCent += parc.valorCent;
+        custoCent += parc.custoCent;
+        taxaCent += taxa;
+        const cliente = dados.clientes.find(c => String(c.id) === obterClienteIdRelacionado(v));
+        lancamentos.push({
+          data: v.data || '',
+          loja,
+          cliente: cliente ? cliente.nome : '',
+          descricao: v.descricao || 'Venda sem descrição',
+          parcelas: parc.quantidade,
+          vendidoCent: parc.valorCent,
+          lucroCent: parc.valorCent - parc.custoCent - taxa
+        });
+      });
+    porLoja[loja] = {
+      vendidoCent, custoCent, taxaCent,
+      lucroCent: vendidoCent - custoCent - taxaCent
+    };
+  });
+  lancamentos.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+  const total = { vendidoCent: 0, custoCent: 0, taxaCent: 0, lucroCent: 0 };
+  Object.values(porLoja).forEach(r => {
+    total.vendidoCent += r.vendidoCent;
+    total.custoCent += r.custoCent;
+    total.taxaCent += r.taxaCent;
+    total.lucroCent += r.lucroCent;
+  });
+  return { porLoja, total, lancamentos };
+}
+
+function mesSelecionadoPainel(escopo) {
+  const campo = $('mesPesquisa-' + escopo);
+  if (campo && !campo.value) campo.value = dataHoje().slice(0, 7);
+  return campo ? campo.value : dataHoje().slice(0, 7);
+}
+
+function pesquisarMesPainel(escopo) {
+  const destino = $('resultadoMes-' + escopo);
+  if (!destino) return;
+  const mes = mesSelecionadoPainel(escopo);
+  const r = resumoMesEscopo(escopo, mes);
+  const linhas = r.lancamentos.map(l => `
+    <tr>
+      <td>${escapar(formatarData(l.data))}</td>
+      ${escopo === 'consolidado' ? `<td>${escapar(nomeLoja(l.loja))}</td>` : ''}
+      <td>${escapar(l.descricao)}${l.cliente ? '<br><small>' + escapar(l.cliente) + '</small>' : ''}</td>
+      <td>${dinheiro(reaisDeCentavos(l.vendidoCent))}</td>
+      <td>${dinheiro(reaisDeCentavos(l.lucroCent))}</td>
+    </tr>`).join('');
+  const separado = escopo === 'consolidado' ? `
+    <div class="linha"><span>Roupas — vendido / lucro real</span><strong>${dinheiro(reaisDeCentavos(r.porLoja.roupas.vendidoCent))} / ${dinheiro(reaisDeCentavos(r.porLoja.roupas.lucroCent))}</strong></div>
+    <div class="linha"><span>Joias — vendido / lucro real</span><strong>${dinheiro(reaisDeCentavos(r.porLoja.joias.vendidoCent))} / ${dinheiro(reaisDeCentavos(r.porLoja.joias.lucroCent))}</strong></div>` : '';
+  destino.innerHTML = `
+    <div class="resultado">
+      <div class="linha"><strong>Valor vendido em ${escapar(nomeMesAno(mes))}</strong><strong>${dinheiro(reaisDeCentavos(r.total.vendidoCent))}</strong></div>
+      <div class="linha"><strong>Lucro real do mês</strong><strong>${dinheiro(reaisDeCentavos(r.total.lucroCent))}</strong></div>
+      ${separado}
+      <div class="linha"><span>Lançamentos no mês</span><strong>${r.lancamentos.length}</strong></div>
+    </div>
+    <div class="listas"><table>
+      <thead><tr><th>Data</th>${escopo === 'consolidado' ? '<th>Loja</th>' : ''}<th>Lançamento</th><th>Vendido</th><th>Lucro real</th></tr></thead>
+      <tbody>${linhas || `<tr><td colspan="${escopo === 'consolidado' ? 5 : 4}" class="vazio">Nenhum lançamento neste mês.</td></tr>`}</tbody>
+    </table></div>`;
+}
+
+function exportarPdfMes(escopo) {
+  const mes = mesSelecionadoPainel(escopo);
+  pesquisarMesPainel(escopo);
+  const r = resumoMesEscopo(escopo, mes);
+  const area = $('areaPdfMes');
+  if (!area) return;
+  const linhas = r.lancamentos.map(l => `
+    <tr>
+      <td>${escapar(formatarData(l.data))}</td>
+      ${escopo === 'consolidado' ? `<td>${escapar(nomeLoja(l.loja))}</td>` : ''}
+      <td>${escapar(l.descricao)}${l.cliente ? '<br><small>' + escapar(l.cliente) + '</small>' : ''}</td>
+      <td>${dinheiro(reaisDeCentavos(l.vendidoCent))}</td>
+      <td>${dinheiro(reaisDeCentavos(l.lucroCent))}</td>
+    </tr>`).join('');
+  const separado = escopo === 'consolidado' ? `
+    <h2>Separado por loja</h2>
+    <table><thead><tr><th>Loja</th><th>Valor vendido</th><th>Lucro real</th></tr></thead>
+    <tbody>
+      <tr><td>Loja de Roupas</td><td>${dinheiro(reaisDeCentavos(r.porLoja.roupas.vendidoCent))}</td><td>${dinheiro(reaisDeCentavos(r.porLoja.roupas.lucroCent))}</td></tr>
+      <tr><td>Loja de Joias</td><td>${dinheiro(reaisDeCentavos(r.porLoja.joias.vendidoCent))}</td><td>${dinheiro(reaisDeCentavos(r.porLoja.joias.lucroCent))}</td></tr>
+    </tbody></table>` : '';
+  area.innerHTML = `
+    <h1>DS Fashion — ${escapar(tituloEscopoMes(escopo))}</h1>
+    <p>Resumo de ${escapar(nomeMesAno(mes))}</p>
+    <h2>Totais do mês</h2>
+    <table><tbody>
+      <tr><td><strong>Valor vendido no mês</strong></td><td><strong>${dinheiro(reaisDeCentavos(r.total.vendidoCent))}</strong></td></tr>
+      <tr><td><strong>Lucro real do mês</strong></td><td><strong>${dinheiro(reaisDeCentavos(r.total.lucroCent))}</strong></td></tr>
+      <tr><td>Lançamentos no mês</td><td>${r.lancamentos.length}</td></tr>
+    </tbody></table>
+    ${separado}
+    <h2>Lançamentos do mês</h2>
+    <table>
+      <thead><tr><th>Data</th>${escopo === 'consolidado' ? '<th>Loja</th>' : ''}<th>Lançamento</th><th>Vendido</th><th>Lucro real</th></tr></thead>
+      <tbody>${linhas || `<tr><td colspan="${escopo === 'consolidado' ? 5 : 4}">Nenhum lançamento neste mês.</td></tr>`}</tbody>
+    </table>
+    <p class="credito-pdf">Desenvolvido e mantido por Wandré Verdelho dos Santos</p>`;
+  document.body.classList.add('imprimindo-pdf');
+  const limpar = () => document.body.classList.remove('imprimindo-pdf');
+  window.addEventListener('afterprint', limpar, { once: true });
+  setTimeout(() => { window.print(); setTimeout(limpar, 1000); }, 50);
+}
+
 /* =========================================
    INICIALIZAÇÃO
 ========================================= */

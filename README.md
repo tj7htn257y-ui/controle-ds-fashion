@@ -1,8 +1,22 @@
-# Controle DS Fashion — v36
+# Controle DS Fashion — v37
 
 Controle de loja virtual (Roupas e Joias): clientes, produtos, vendas,
 dívidas, pagamentos, ranking anual e painéis por loja, em PWA instalável
 no celular.
+
+## Novidade da v37 — Painel só com botões, pesquisa por mês e PDF
+
+A aba **Painel** ficou limpa: mostra só quatro botões — **Loja de
+Roupas**, **Loja de Joias**, **Painel Consolidado** e **Ranking de
+Clientes**. Tocar em um botão abre o conteúdo dele; tocar de novo
+fecha. Dentro de cada loja (e no consolidado, somando as duas) há
+**Pesquisa por mês**: escolhendo o mês, aparecem o valor vendido e
+o lucro real daquele mês e a lista dos lançamentos — em venda
+parcelada conta a parcela que vence no mês, mesma regra do resumo
+do Histórico. O botão **Exportar PDF do mês** gera o PDF pela
+impressão do aparelho (Salvar em PDF), com loja, mês, valor
+vendido, lucro real, lançamentos e só o crédito curto
+"Desenvolvido e mantido por Wandré Verdelho dos Santos" no fim.
 
 ## Novidade da v36 — tela inicial mais limpa
 

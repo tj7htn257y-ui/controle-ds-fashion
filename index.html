@@ -105,6 +105,31 @@ nav button{font-size:10px}
  header h1{font-size:28px}
  .card{padding:18px}
 }
+
+/* v37 — Painel só com botões que abrem o conteúdo */
+.botoes-painel{display:grid;gap:12px;margin:16px 0}
+.botao-painel{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#fbfbfd;color:var(--texto);border-radius:var(--raio);padding:20px 18px;box-shadow:var(--sombra)}
+.botao-painel strong{display:block;font-size:18px}
+.botao-painel small{display:block;color:var(--cinza);font-size:13px;font-weight:500;margin-top:3px}
+.botao-painel .seta{color:var(--roxo);font-size:24px;font-weight:700;transition:transform .2s}
+.botao-painel.ativo{background:var(--roxo-claro)}
+.botao-painel.ativo .seta{transform:rotate(90deg)}
+.conteudo-painel{display:none}
+.conteudo-painel.aberto{display:block;animation:entra .25s ease}
+.conteudo-painel .painel-loja{margin-top:0}
+.pesquisa-mes{background:#fff;border-radius:16px;padding:16px;margin-top:16px}
+.pesquisa-mes h4{margin:0 0 4px;font-size:16px}
+.pesquisa-mes .acoes-mes{display:grid;gap:10px;margin-top:12px}
+.botao-pdf{background:var(--verde);color:#fff;width:100%}
+#areaPdfMes{display:none}
+@media print{
+ body.imprimindo-pdf header,body.imprimindo-pdf nav,body.imprimindo-pdf main,body.imprimindo-pdf .rodape-principal{display:none!important}
+ body.imprimindo-pdf #areaPdfMes{display:block!important;padding:24px;color:#111}
+ #areaPdfMes h1{font-size:24px;margin:0 0 4px}
+ #areaPdfMes h2{font-size:18px;margin:18px 0 8px}
+ #areaPdfMes table{min-width:0}
+ #areaPdfMes .credito-pdf{margin-top:28px;text-align:center;color:#555;font-size:13px}
+}
 .rodape-app{text-align:center;color:#9fb3c8;font-size:13px;line-height:1.6;padding:28px 12px 6px}
 .rodape-app a{color:inherit;text-decoration:underline}
 @media print{
@@ -195,8 +220,8 @@ nav button{font-size:10px}
 </div>
 <h3 class="titulo-rapido">Acesso Rápido</h3>
 <div class="rapido">
-<button type="button" class="tile" onclick="irPara('geral',1)"><span class="icone ic-verde">👗</span><strong>Loja de Roupas</strong><span>Ver painel</span></button>
-<button type="button" class="tile" onclick="irPara('geral',1)"><span class="icone ic-roxo">💎</span><strong>Loja de Joias</strong><span>Ver painel</span></button>
+<button type="button" class="tile" onclick="irParaPainel('roupas')"><span class="icone ic-verde">👗</span><strong>Loja de Roupas</strong><span>Ver painel</span></button>
+<button type="button" class="tile" onclick="irParaPainel('joias')"><span class="icone ic-roxo">💎</span><strong>Loja de Joias</strong><span>Ver painel</span></button>
 <button type="button" class="tile" onclick="irPara('clientes',2)"><span class="icone ic-roxo">👥</span><strong>Clientes</strong><span>Cadastros</span></button>
 <button type="button" class="tile" onclick="irPara('produtos',3)"><span class="icone ic-azul">📦</span><strong>Produtos</strong><span>Estoque</span></button>
 <button type="button" class="tile" onclick="irPara('vendas',4)"><span class="icone ic-verde">🛒</span><strong>Lançar vendas</strong><span>Nova venda</span></button>
@@ -205,9 +230,95 @@ nav button{font-size:10px}
 </section>
 
 <section id="geral" class="card secao">
-<h2>Painéis gerais</h2>
-<p class="aviso">Acompanhe cada loja separadamente e também o resultado consolidado.</p>
+<h2>Painel</h2>
+<p class="aviso">Toque em um botão para abrir. Toque de novo para fechar.</p>
+<div class="botoes-painel">
+<button type="button" class="botao-painel" id="botaoPainel-roupas" aria-expanded="false" onclick="alternarPainel('roupas')"><span><strong>👗 Loja de Roupas</strong><small>Ver painel, pesquisar mês e PDF</small></span><span class="seta">›</span></button>
+<div class="conteudo-painel" id="conteudoPainel-roupas">
+<div class="painel-loja">
+<h3>Loja de Roupas</h3>
+<div class="metricas">
+<div class="metrica"><small>Faturamento</small><strong id="roupasFaturamento">R$ 0,00</strong></div>
+<div class="metrica"><small>Custo dos produtos</small><strong id="roupasCustos">R$ 0,00</strong></div>
+<div class="metrica"><small>Taxas de cartão</small><strong id="roupasTaxas">R$ 0,00</strong></div>
+<div class="metrica lucro"><small>Lucro real</small><strong id="roupasLucro">R$ 0,00</strong></div>
+<div class="metrica"><small>Já recebido</small><strong id="roupasRecebido">R$ 0,00</strong></div>
+<div class="metrica"><small>A receber</small><strong id="roupasAReceber">R$ 0,00</strong></div>
+<div class="metrica"><small>Total de vendas</small><strong id="roupasVendas">0</strong></div>
+<div class="metrica"><small>Clientes com vendas</small><strong id="roupasClientes">0</strong></div>
+</div>
 
+<div class="pesquisa-mes">
+<h4>Pesquisa por mês — Loja de Roupas</h4>
+<p class="aviso">Escolha o mês para ver o valor vendido e o lucro real daquele mês, com a lista dos lançamentos. Em venda parcelada, conta a parcela daquele mês.</p>
+<label for="mesPesquisa-roupas">Mês</label>
+<input type="month" id="mesPesquisa-roupas">
+<div class="acoes-mes">
+<button type="button" onclick="pesquisarMesPainel('roupas')">Pesquisar mês</button>
+<button type="button" class="botao-pdf" onclick="exportarPdfMes('roupas')">Exportar PDF do mês</button>
+</div>
+<div id="resultadoMes-roupas"></div>
+</div>
+</div>
+</div>
+<button type="button" class="botao-painel" id="botaoPainel-joias" aria-expanded="false" onclick="alternarPainel('joias')"><span><strong>💎 Loja de Joias</strong><small>Ver painel, pesquisar mês e PDF</small></span><span class="seta">›</span></button>
+<div class="conteudo-painel" id="conteudoPainel-joias">
+<div class="painel-loja">
+<h3>Loja de Joias</h3>
+<div class="metricas">
+<div class="metrica"><small>Faturamento</small><strong id="joiasFaturamento">R$ 0,00</strong></div>
+<div class="metrica"><small>Custo dos produtos</small><strong id="joiasCustos">R$ 0,00</strong></div>
+<div class="metrica"><small>Taxas de cartão</small><strong id="joiasTaxas">R$ 0,00</strong></div>
+<div class="metrica lucro"><small>Lucro real</small><strong id="joiasLucro">R$ 0,00</strong></div>
+<div class="metrica"><small>Já recebido</small><strong id="joiasRecebido">R$ 0,00</strong></div>
+<div class="metrica"><small>A receber</small><strong id="joiasAReceber">R$ 0,00</strong></div>
+<div class="metrica"><small>Total de vendas</small><strong id="joiasVendas">0</strong></div>
+<div class="metrica"><small>Clientes com vendas</small><strong id="joiasClientes">0</strong></div>
+</div>
+
+<div class="pesquisa-mes">
+<h4>Pesquisa por mês — Loja de Joias</h4>
+<p class="aviso">Escolha o mês para ver o valor vendido e o lucro real daquele mês, com a lista dos lançamentos. Em venda parcelada, conta a parcela daquele mês.</p>
+<label for="mesPesquisa-joias">Mês</label>
+<input type="month" id="mesPesquisa-joias">
+<div class="acoes-mes">
+<button type="button" onclick="pesquisarMesPainel('joias')">Pesquisar mês</button>
+<button type="button" class="botao-pdf" onclick="exportarPdfMes('joias')">Exportar PDF do mês</button>
+</div>
+<div id="resultadoMes-joias"></div>
+</div>
+</div>
+</div>
+<button type="button" class="botao-painel" id="botaoPainel-consolidado" aria-expanded="false" onclick="alternarPainel('consolidado')"><span><strong>📊 Painel Consolidado</strong><small>As duas lojas juntas, pesquisar mês e PDF</small></span><span class="seta">›</span></button>
+<div class="conteudo-painel" id="conteudoPainel-consolidado">
+<div class="painel-loja">
+<h3>Painel consolidado — as duas lojas</h3>
+<div class="metricas">
+<div class="metrica"><small>Faturamento</small><strong id="totalFaturamento">R$ 0,00</strong></div>
+<div class="metrica"><small>Custo dos produtos</small><strong id="totalCustos">R$ 0,00</strong></div>
+<div class="metrica"><small>Taxas de cartão</small><strong id="totalTaxas">R$ 0,00</strong></div>
+<div class="metrica lucro"><small>Lucro real</small><strong id="totalLucro">R$ 0,00</strong></div>
+<div class="metrica"><small>Já recebido</small><strong id="totalRecebido">R$ 0,00</strong></div>
+<div class="metrica"><small>A receber</small><strong id="totalAReceber">R$ 0,00</strong></div>
+<div class="metrica"><small>Total de vendas</small><strong id="quantidadeVendas">0</strong></div>
+<div class="metrica"><small>Clientes com vendas</small><strong id="quantidadeClientes">0</strong></div>
+</div>
+
+<div class="pesquisa-mes">
+<h4>Pesquisa por mês — Painel consolidado</h4>
+<p class="aviso">Escolha o mês para ver o valor vendido e o lucro real daquele mês, com a lista dos lançamentos. Em venda parcelada, conta a parcela daquele mês.</p>
+<label for="mesPesquisa-consolidado">Mês</label>
+<input type="month" id="mesPesquisa-consolidado">
+<div class="acoes-mes">
+<button type="button" onclick="pesquisarMesPainel('consolidado')">Pesquisar mês</button>
+<button type="button" class="botao-pdf" onclick="exportarPdfMes('consolidado')">Exportar PDF do mês</button>
+</div>
+<div id="resultadoMes-consolidado"></div>
+</div>
+</div>
+</div>
+<button type="button" class="botao-painel" id="botaoPainel-ranking" aria-expanded="false" onclick="alternarPainel('ranking')"><span><strong>🏆 Ranking de Clientes</strong><small>Quem mais comprou no ano</small></span><span class="seta">›</span></button>
+<div class="conteudo-painel" id="conteudoPainel-ranking">
 <div class="painel-loja">
 <h3>Ranking anual de clientes</h3>
 <div class="filtros">
@@ -231,50 +342,9 @@ nav button{font-size:10px}
 </table>
 </div>
 </div>
-
-<div class="painel-loja">
-<h3>Loja de Roupas</h3>
-<div class="metricas">
-<div class="metrica"><small>Faturamento</small><strong id="roupasFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Custo dos produtos</small><strong id="roupasCustos">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas de cartão</small><strong id="roupasTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="roupasLucro">R$ 0,00</strong></div>
-<div class="metrica"><small>Já recebido</small><strong id="roupasRecebido">R$ 0,00</strong></div>
-<div class="metrica"><small>A receber</small><strong id="roupasAReceber">R$ 0,00</strong></div>
-<div class="metrica"><small>Total de vendas</small><strong id="roupasVendas">0</strong></div>
-<div class="metrica"><small>Clientes com vendas</small><strong id="roupasClientes">0</strong></div>
 </div>
 </div>
-
-<div class="painel-loja">
-<h3>Loja de Joias</h3>
-<div class="metricas">
-<div class="metrica"><small>Faturamento</small><strong id="joiasFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Custo dos produtos</small><strong id="joiasCustos">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas de cartão</small><strong id="joiasTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="joiasLucro">R$ 0,00</strong></div>
-<div class="metrica"><small>Já recebido</small><strong id="joiasRecebido">R$ 0,00</strong></div>
-<div class="metrica"><small>A receber</small><strong id="joiasAReceber">R$ 0,00</strong></div>
-<div class="metrica"><small>Total de vendas</small><strong id="joiasVendas">0</strong></div>
-<div class="metrica"><small>Clientes com vendas</small><strong id="joiasClientes">0</strong></div>
-</div>
-</div>
-
-<div class="painel-loja">
-<h3>Painel consolidado — as duas lojas</h3>
-<div class="metricas">
-<div class="metrica"><small>Faturamento</small><strong id="totalFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Custo dos produtos</small><strong id="totalCustos">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas de cartão</small><strong id="totalTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="totalLucro">R$ 0,00</strong></div>
-<div class="metrica"><small>Já recebido</small><strong id="totalRecebido">R$ 0,00</strong></div>
-<div class="metrica"><small>A receber</small><strong id="totalAReceber">R$ 0,00</strong></div>
-<div class="metrica"><small>Total de vendas</small><strong id="quantidadeVendas">0</strong></div>
-<div class="metrica"><small>Clientes com vendas</small><strong id="quantidadeClientes">0</strong></div>
-</div>
-</div>
-
-<p class="aviso">“Clientes cadastrados” em todos os painéis significa o mesmo: clientes com pelo menos uma venda. O lucro real considera o preço de venda menos o custo do produto e as taxas de cartão. Pagamentos de dívidas serão registrados sem duplicar o faturamento das vendas.</p>
+<p class="aviso">“Clientes com vendas” em todos os painéis significa o mesmo: clientes com pelo menos uma venda. O lucro real considera o preço de venda menos o custo do produto e as taxas de cartão. Pagamentos de dívidas serão registrados sem duplicar o faturamento das vendas.</p>
 </section>
 
 <section id="clientes" class="card secao">
@@ -568,12 +638,13 @@ nav button{font-size:10px}
 <button class="secundario" onclick="bloquearAplicativo()">Sair do aplicativo</button>
 <p class="aviso">Os dados serão armazenados neste aparelho e, quando conectado à conta, sincronizados com segurança com a nuvem. Mantenha também seus backups periódicos.</p>
 </section>
+<div id="areaPdfMes"></div>
 <footer class="rodape-app rodape-principal">Desenvolvido e mantido por Wandré Verdelho dos Santos<span class="rodape-extra"> · Dados criptografados · <a href="./privacidade.html">Privacidade</a> · <a href="./excluir-conta.html">Excluir conta</a></span></footer>
 </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=36"></script>
+<script src="./app.js?v=37"></script>
 <script>
 function irPara(id, indice) {
   abrirSecao(id, document.querySelectorAll('nav button')[indice]);
