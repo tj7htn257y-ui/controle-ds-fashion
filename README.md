@@ -1,8 +1,18 @@
-# Controle DS Fashion — v35
+# Controle DS Fashion — v36
 
 Controle de loja virtual (Roupas e Joias): clientes, produtos, vendas,
 dívidas, pagamentos, ranking anual e painéis por loja, em PWA instalável
 no celular.
+
+## Novidade da v36 — tela inicial mais limpa
+
+A tela inicial mantém somente o botão **Sair e sincronizar com a
+nuvem**. Saíram os botões "Enviar dados deste aparelho para a nuvem"
+e "Carregar versão atual da nuvem". Se der erro ou conflito de
+sincronização, as mensagens orientam a não sair do aplicativo:
+deixar aberto em segundo plano e aguardar até sincronizar, verificar
+a internet e se o Supabase está no ar, e não forçar a saída sem
+salvar.
 
 ## Novidade da v35 — "Bem-vindo, [nome]" no topo
 

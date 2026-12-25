@@ -114,7 +114,7 @@ function marcarConflitoNuvem(mensagem) {
   }
 
   mostrarStatusNuvem(mensagem ||
-    'Há uma versão mais recente na nuvem. Seus dados locais foram preservados. Carregue a versão atual antes de continuar a sincronização.');
+    'Há uma versão mais recente na nuvem. Seus dados locais foram preservados. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
 }
 
 function limparConflitoNuvem() {
@@ -544,7 +544,7 @@ function iniciarRealtimeNuvem(userId) {
 
       if (alteracoesLocaisPendentes || conflitoNuvem) {
         marcarConflitoNuvem(
-          'A nuvem recebeu alterações de outro aparelho. Seus dados locais foram preservados. Confira o backup e carregue a versão atual da nuvem para continuar.'
+          'A nuvem recebeu alterações de outro aparelho. Seus dados locais foram preservados. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.'
         );
         return;
       }
@@ -1005,11 +1005,11 @@ async function executarMigracao() {
     if (nuvemSimples && migracaoPendente.origem === 'local') {
       // Nuvem já simples (outro aparelho migrou): não sobrescrever sem
       // escolha. Dados locais preservados; use carregar a nuvem ou o
-      // botão "Enviar dados deste aparelho para a nuvem".
-      marcarConflitoNuvem('A nuvem já tem uma versão atualizada e este aparelho tinha dados antigos. Nada foi sobrescrito: carregue a versão da nuvem ou envie os dados deste aparelho pelo botão na tela inicial.');
+      // Não sobrescrever; orientar a aguardar sem sair (v36).
+      marcarConflitoNuvem('A nuvem já tem uma versão atualizada e este aparelho tinha dados antigos. Nada foi sobrescrito. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
       migracaoPendente = null;
       await entrarNoAplicativo(false);
-      alert('Migração concluída neste aparelho.\n\nA nuvem já tinha uma versão atualizada, então nada foi sobrescrito. Se os dados certos são os deste aparelho, toque em "Enviar dados deste aparelho para a nuvem". Se são os da nuvem, carregue a versão atual da nuvem.');
+      alert('Migração concluída neste aparelho.\n\nA nuvem já tinha uma versão atualizada, então nada foi sobrescrito. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
       return;
     }
 
@@ -1021,7 +1021,7 @@ async function executarMigracao() {
         'Cancelar: manter os dados só neste aparelho por enquanto.'
       );
       if (!substituir) {
-        marcarConflitoNuvem('Dados migrados neste aparelho, sem enviar para a nuvem. Use "Enviar dados deste aparelho para a nuvem" quando quiser substituir a versão da nuvem.');
+        marcarConflitoNuvem('Dados migrados neste aparelho, sem enviar para a nuvem ainda. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
         migracaoPendente = null;
         await entrarNoAplicativo(false);
         return;
@@ -1120,7 +1120,7 @@ async function enviarDadosNuvem() {
   }
 
   if (conflitoNuvem) {
-    throw new Error('Sincronização pausada para proteger os dados. Carregue a versão atual da nuvem antes de enviar.');
+    throw new Error('Sincronização pausada para proteger os dados. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
   }
 
   const { data: sessaoData, error: erroSessao } = await supabaseClient.auth.getSession();
@@ -1156,7 +1156,7 @@ async function enviarDadosNuvem() {
 
     if (existente) {
       marcarConflitoNuvem('Já existe uma versão na nuvem que este aparelho ainda não carregou. Nenhum dado foi enviado.');
-      throw new Error('Versão remota encontrada. Carregue a versão atual da nuvem antes de enviar.');
+      throw new Error('Versão remota encontrada. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
     }
 
     const { data, error } = await supabaseClient
@@ -1189,7 +1189,7 @@ async function enviarDadosNuvem() {
 
     if (!data) {
       marcarConflitoNuvem('A nuvem foi modificada por outro aparelho. Seus dados locais foram preservados e o envio foi interrompido para evitar perda.');
-      throw new Error('Conflito de versão: carregue a versão atual da nuvem antes de continuar.');
+      throw new Error('Conflito de versão. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
     }
 
     salvarRevisaoNuvem(sessao.user.id, data.updated_at);
@@ -1232,7 +1232,7 @@ async function sincronizarComNuvem(forcarRemoto = false) {
     if (metaEhCriptografada(registro.password_metadata)) {
       // Versão antiga ainda na nuvem: não sobrescrever nem carregar por
       // cima dos dados locais. O envio forçado resolve no aparelho certo.
-      marcarConflitoNuvem('A nuvem ainda tem a versão antiga dos dados. Se os dados certos são os deste aparelho, toque em "Enviar dados deste aparelho para a nuvem".');
+      marcarConflitoNuvem('A nuvem ainda tem a versão antiga dos dados. Seus dados locais foram preservados. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
       return;
     }
 
@@ -1254,7 +1254,7 @@ async function sincronizarComNuvem(forcarRemoto = false) {
     const localJaVinculado = !!revisaoNuvem;
 
     if (localExiste && localJaVinculado && alteracoesLocaisPendentes && !forcarRemoto) {
-      marcarConflitoNuvem('Este aparelho tem alterações locais ainda não confirmadas na nuvem. Carregue a versão atual somente se quiser descartar essas alterações locais, ou envie os dados deste aparelho pelo botão na tela inicial.');
+      marcarConflitoNuvem('Este aparelho tem alterações locais ainda não confirmadas na nuvem. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
       return;
     }
 
@@ -1267,7 +1267,7 @@ async function sincronizarComNuvem(forcarRemoto = false) {
       );
 
       if (!carregarRemoto) {
-        marcarConflitoNuvem('Dados locais preservados. A sincronização ficou pausada porque a versão local ainda não foi comparada com a nuvem.');
+        marcarConflitoNuvem('Dados locais preservados. A sincronização ficou pausada porque a versão local ainda não foi comparada com a nuvem. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
         return;
       }
     }
@@ -1382,7 +1382,7 @@ async function salvarDados() {
       }
       if (carregandoNuvem || !supabaseClient) return;
       if (conflitoNuvem) {
-        mostrarStatusNuvem('Dados salvos neste aparelho. Envio pausado para proteger a versão mais recente da nuvem.');
+        mostrarStatusNuvem('Dados salvos neste aparelho. Envio pausado para proteger a versão mais recente da nuvem. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.');
         return;
       }
 
@@ -1607,7 +1607,7 @@ async function sincronizarESair() {
     alert(
       'Não foi possível sincronizar com a nuvem.\n\n' +
       mensagem +
-      '\n\nO aplicativo continuará aberto e seus dados locais foram preservados.'
+      '\n\nO aplicativo continuará aberto e seus dados locais foram preservados. Não saia do aplicativo: deixe-o aberto em segundo plano e aguarde até sincronizar. Verifique a internet e se o Supabase está no ar. Não force a saída sem salvar.'
     );
 
   } finally {
@@ -1621,44 +1621,6 @@ async function sincronizarESair() {
 }
 
 
-/*
-  Envio forçado: os dados DESTE aparelho substituem os da nuvem.
-  Usar somente no aparelho que tem os dados verdadeiros, quando a
-  sincronização está pausada por conflito de versão.
-*/
-async function enviarForcadoNuvem() {
-  if (!supabaseClient || !aplicativoAberto) {
-    alert('Entre com e-mail e senha antes de enviar.');
-    return;
-  }
-
-  const confirmar = confirm(
-    'Enviar os dados DESTE aparelho para a nuvem, substituindo os que estão lá?\n\n' +
-    'Use somente no aparelho que tem os dados verdadeiros das lojas.'
-  );
-  if (!confirmar) return;
-
-  const botao = $('botaoEnviarForcadoNuvem');
-  const status = $('statusSaidaNuvem');
-  if (botao) { botao.disabled = true; botao.textContent = 'Enviando...'; }
-
-  try {
-    await salvamentoEmAndamento.catch(() => {});
-    await salvarLocalSemNuvem();
-    await enviarForcadoSilencioso();
-    limparConflitoNuvem();
-    mostrarStatusNuvem('Dados deste aparelho enviados para a nuvem em ' + new Date().toLocaleString('pt-BR'));
-    if (status) status.textContent = 'Dados enviados para a nuvem com sucesso.';
-    alert('Dados deste aparelho enviados para a nuvem com sucesso!\n\nAgora os outros aparelhos podem carregar esta versão.');
-  } catch (erro) {
-    console.error('Falha no envio forçado:', erro);
-    const mensagem = erro && erro.message ? erro.message : 'Erro desconhecido ao enviar.';
-    if (status) status.textContent = 'Falha ao enviar. Seus dados continuam salvos neste aparelho.';
-    alert('Não foi possível enviar para a nuvem.\n\n' + mensagem + '\n\nSeus dados locais foram preservados.');
-  } finally {
-    if (botao) { botao.disabled = false; botao.textContent = 'Enviar dados deste aparelho para a nuvem'; }
-  }
-}
 
 /* =========================================
    BACKUP
@@ -1685,19 +1647,7 @@ function criarPainelBackup() {
       Sair e sincronizar com a nuvem
     </button>
 
-    <button type="button" id="botaoEnviarForcadoNuvem"
-      style="display:block;width:100%;margin-top:10px;padding:12px;
-      border:0;border-radius:999px;background:#f3e8f7;color:#7b2d8b;
-      font-weight:bold;font-size:14px;">
-      Enviar dados deste aparelho para a nuvem
-    </button>
 
-    <button type="button" id="botaoCarregarNuvem"
-      style="display:block;width:100%;margin-top:10px;padding:12px;
-      border:0;border-radius:999px;background:#e0eefc;color:#123a6d;
-      font-weight:bold;font-size:14px;">
-      Carregar versão atual da nuvem
-    </button>
 
     <p id="statusSaidaNuvem"
       style="font-size:13px;margin:8px 0 0;text-align:center;color:#716779;">
@@ -1718,15 +1668,7 @@ function criarPainelBackup() {
     sincronizarESair
   );
 
-  $('botaoEnviarForcadoNuvem').addEventListener(
-    'click',
-    enviarForcadoNuvem
-  );
 
-  $('botaoCarregarNuvem').addEventListener(
-    'click',
-    carregarVersaoAtualNuvem
-  );
 }
 
 function atualizarStatusBackup() {
