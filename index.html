@@ -106,7 +106,7 @@ nav button{font-size:10px}
  .card{padding:18px}
 }
 
-/* v37 — Painel só com botões que abrem o conteúdo */
+/* v38 — Painel só com botões; pesquisa por mês e PDF no Histórico */
 .botoes-painel{display:grid;gap:12px;margin:16px 0}
 .botao-painel{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#fbfbfd;color:var(--texto);border-radius:var(--raio);padding:20px 18px;box-shadow:var(--sombra)}
 .botao-painel strong{display:block;font-size:18px}
@@ -233,7 +233,7 @@ nav button{font-size:10px}
 <h2>Painel</h2>
 <p class="aviso">Toque em um botão para abrir. Toque de novo para fechar.</p>
 <div class="botoes-painel">
-<button type="button" class="botao-painel" id="botaoPainel-roupas" aria-expanded="false" onclick="alternarPainel('roupas')"><span><strong>👗 Loja de Roupas</strong><small>Ver painel, pesquisar mês e PDF</small></span><span class="seta">›</span></button>
+<button type="button" class="botao-painel" id="botaoPainel-roupas" aria-expanded="false" onclick="alternarPainel('roupas')"><span><strong>👗 Loja de Roupas</strong><small>Ver painel</small></span><span class="seta">›</span></button>
 <div class="conteudo-painel" id="conteudoPainel-roupas">
 <div class="painel-loja">
 <h3>Loja de Roupas</h3>
@@ -248,20 +248,9 @@ nav button{font-size:10px}
 <div class="metrica"><small>Clientes com vendas</small><strong id="roupasClientes">0</strong></div>
 </div>
 
-<div class="pesquisa-mes">
-<h4>Pesquisa por mês — Loja de Roupas</h4>
-<p class="aviso">Escolha o mês para ver o valor vendido e o lucro real daquele mês, com a lista dos lançamentos. Em venda parcelada, conta a parcela daquele mês.</p>
-<label for="mesPesquisa-roupas">Mês</label>
-<input type="month" id="mesPesquisa-roupas">
-<div class="acoes-mes">
-<button type="button" onclick="pesquisarMesPainel('roupas')">Pesquisar mês</button>
-<button type="button" class="botao-pdf" onclick="exportarPdfMes('roupas')">Exportar PDF do mês</button>
-</div>
-<div id="resultadoMes-roupas"></div>
 </div>
 </div>
-</div>
-<button type="button" class="botao-painel" id="botaoPainel-joias" aria-expanded="false" onclick="alternarPainel('joias')"><span><strong>💎 Loja de Joias</strong><small>Ver painel, pesquisar mês e PDF</small></span><span class="seta">›</span></button>
+<button type="button" class="botao-painel" id="botaoPainel-joias" aria-expanded="false" onclick="alternarPainel('joias')"><span><strong>💎 Loja de Joias</strong><small>Ver painel</small></span><span class="seta">›</span></button>
 <div class="conteudo-painel" id="conteudoPainel-joias">
 <div class="painel-loja">
 <h3>Loja de Joias</h3>
@@ -276,20 +265,9 @@ nav button{font-size:10px}
 <div class="metrica"><small>Clientes com vendas</small><strong id="joiasClientes">0</strong></div>
 </div>
 
-<div class="pesquisa-mes">
-<h4>Pesquisa por mês — Loja de Joias</h4>
-<p class="aviso">Escolha o mês para ver o valor vendido e o lucro real daquele mês, com a lista dos lançamentos. Em venda parcelada, conta a parcela daquele mês.</p>
-<label for="mesPesquisa-joias">Mês</label>
-<input type="month" id="mesPesquisa-joias">
-<div class="acoes-mes">
-<button type="button" onclick="pesquisarMesPainel('joias')">Pesquisar mês</button>
-<button type="button" class="botao-pdf" onclick="exportarPdfMes('joias')">Exportar PDF do mês</button>
-</div>
-<div id="resultadoMes-joias"></div>
 </div>
 </div>
-</div>
-<button type="button" class="botao-painel" id="botaoPainel-consolidado" aria-expanded="false" onclick="alternarPainel('consolidado')"><span><strong>📊 Painel Consolidado</strong><small>As duas lojas juntas, pesquisar mês e PDF</small></span><span class="seta">›</span></button>
+<button type="button" class="botao-painel" id="botaoPainel-consolidado" aria-expanded="false" onclick="alternarPainel('consolidado')"><span><strong>📊 Painel Consolidado</strong><small>As duas lojas juntas</small></span><span class="seta">›</span></button>
 <div class="conteudo-painel" id="conteudoPainel-consolidado">
 <div class="painel-loja">
 <h3>Painel consolidado — as duas lojas</h3>
@@ -304,17 +282,6 @@ nav button{font-size:10px}
 <div class="metrica"><small>Clientes com vendas</small><strong id="quantidadeClientes">0</strong></div>
 </div>
 
-<div class="pesquisa-mes">
-<h4>Pesquisa por mês — Painel consolidado</h4>
-<p class="aviso">Escolha o mês para ver o valor vendido e o lucro real daquele mês, com a lista dos lançamentos. Em venda parcelada, conta a parcela daquele mês.</p>
-<label for="mesPesquisa-consolidado">Mês</label>
-<input type="month" id="mesPesquisa-consolidado">
-<div class="acoes-mes">
-<button type="button" onclick="pesquisarMesPainel('consolidado')">Pesquisar mês</button>
-<button type="button" class="botao-pdf" onclick="exportarPdfMes('consolidado')">Exportar PDF do mês</button>
-</div>
-<div id="resultadoMes-consolidado"></div>
-</div>
 </div>
 </div>
 <button type="button" class="botao-painel" id="botaoPainel-ranking" aria-expanded="false" onclick="alternarPainel('ranking')"><span><strong>🏆 Ranking de Clientes</strong><small>Quem mais comprou no ano</small></span><span class="seta">›</span></button>
@@ -596,7 +563,7 @@ nav button{font-size:10px}
 </select>
 </div>
 <div>
-<label for="filtroMesHistorico">Filtrar por mês</label>
+<label for="filtroMesHistorico">Pesquisar por mês</label>
 <input id="filtroMesHistorico" type="month">
 </div>
 <div>
@@ -611,17 +578,22 @@ nav button{font-size:10px}
 
 <label for="pesquisaHistorico">Pesquisar venda</label>
 <input id="pesquisaHistorico" placeholder="Digite o produto ou o cliente">
-<button type="button" class="secundario" onclick="window.print()">Imprimir resumo do mês</button>
+<div class="acoes-mes">
+<button type="button" onclick="pesquisarMesHistorico()">Pesquisar mês</button>
+<button type="button" class="botao-pdf" onclick="exportarPdfMesHistorico()">Exportar PDF do mês</button>
+</div>
 
 <div class="painel-loja">
 <h3 id="tituloResumoMes">Resumo do período selecionado</h3>
 <div class="metricas">
-<div class="metrica"><small>Faturamento bruto</small><strong id="resumoMesFaturamento">R$ 0,00</strong></div>
-<div class="metrica"><small>Taxas registradas</small><strong id="resumoMesTaxas">R$ 0,00</strong></div>
-<div class="metrica lucro"><small>Lucro real</small><strong id="resumoMesLucro">R$ 0,00</strong></div>
+<div class="metrica"><small>Valor vendido no mês</small><strong id="resumoMesFaturamento">R$ 0,00</strong></div>
+<div class="metrica"><small>Recebido no mês</small><strong id="resumoMesRecebido">R$ 0,00</strong></div>
+<div class="metrica"><small>A receber do mês</small><strong id="resumoMesAReceber">R$ 0,00</strong></div>
+<div class="metrica lucro"><small>Lucro real do mês</small><strong id="resumoMesLucro">R$ 0,00</strong></div>
+<div class="metrica"><small>Taxas do mês</small><strong id="resumoMesTaxas">R$ 0,00</strong></div>
 <div class="metrica"><small>Quantidade de vendas</small><strong id="resumoMesQuantidade">0</strong></div>
 </div>
-<p class="aviso">O resumo acompanha os filtros de mês e de loja. Com parcelas, o faturamento do mês soma só as parcelas que vencem naquele mês (valor, custo e taxa rateados em centavos); vendas pendentes não somam taxa. O lucro segue Faturamento − Custos − Taxas.</p>
+<p class="aviso">O resumo e o PDF acompanham a loja, o mês, a situação e a pesquisa de venda. Em venda parcelada, conta só a parcela que vence naquele mês (valor, custo e taxa rateados em centavos). Recebido + A receber = Valor vendido; vendas pendentes não somam taxa. O lucro segue Valor vendido − Custos − Taxas.</p>
 </div>
 
 <div class="listas">
@@ -644,7 +616,7 @@ nav button{font-size:10px}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./app.js?v=37"></script>
+<script src="./app.js?v=38"></script>
 <script>
 function irPara(id, indice) {
   abrirSecao(id, document.querySelectorAll('nav button')[indice]);

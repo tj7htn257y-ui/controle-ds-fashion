@@ -3166,20 +3166,22 @@ $('formVenda').addEventListener('submit', async event => {
   alert('Venda registrada com sucesso!');
 });
 
-function atualizarVendas() {
-  const lista = $('listaVendas');
+// v38 — Histórico: pesquisa por mês (antes ficava na aba Painel).
+// Com mês escolhido, entram as vendas com parcela vencendo naquele
+// mês (mesma regra da antiga pesquisa do Painel) e os valores da
+// lista/resumo/PDF são os da parcela do mês. Sem mês, são os totais
+// da venda. Recebido + A receber = Valor vendido (parcelas de
+// vendas não pendentes x pendentes); taxa só de venda não pendente;
+// lucro real = vendido - custos - taxas. Só leitura: nada grava.
+function obterLancamentosHistorico() {
   const filtro = $('filtroHistorico').value;
-  const filtroMes = $('filtroMesHistorico')
-    ? $('filtroMesHistorico').value
-    : '';
+  const filtroMes = $('filtroMesHistorico') ? $('filtroMesHistorico').value : '';
   const filtroStatus = $('filtroStatusHistorico') ? $('filtroStatusHistorico').value : 'todas';
   const pesquisa = ($('pesquisaHistorico') ? $('pesquisaHistorico').value : '').toLowerCase();
 
-  lista.innerHTML = '';
-
-  const vendas = dados.vendas
+  const lancamentos = dados.vendas
     .filter(v => filtro === 'todas' || v.loja === filtro)
-    .filter(v => !filtroMes || (v.data || '').slice(0, 7) === filtroMes)
+    .filter(v => !filtroMes || parcelasNoMes(v, filtroMes).quantidade > 0)
     .filter(v => filtroStatus === 'todas' || (filtroStatus === 'pendente' ? vendaPendente(v) : !vendaPendente(v)))
     .filter(v => {
       if (!pesquisa) return true;
@@ -3187,72 +3189,94 @@ function atualizarVendas() {
       return (v.descricao || '').toLowerCase().includes(pesquisa) ||
         (cliente ? (cliente.nome || '').toLowerCase().includes(pesquisa) : false);
     })
-    .slice()
-    .sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+    .map(v => {
+      const pendente = vendaPendente(v);
+      const parc = filtroMes
+        ? parcelasNoMes(v, filtroMes)
+        : {
+            valorCent: centavos(v.valor),
+            custoCent: centavos(v.custo),
+            taxaCent: centavos(v.taxaValor),
+            quantidade: Math.max(1, Number(v.parcelas || 1) || 1)
+          };
+      const taxaCent = pendente ? 0 : parc.taxaCent;
+      const cliente = dados.clientes.find(c => String(c.id) === obterClienteIdRelacionado(v));
+      return {
+        venda: v,
+        pendente,
+        cliente: cliente ? cliente.nome : '',
+        valorCent: parc.valorCent,
+        custoCent: parc.custoCent,
+        taxaCent,
+        lucroCent: parc.valorCent - parc.custoCent - taxaCent
+      };
+    })
+    .sort((a, b) => (b.venda.data || '').localeCompare(a.venda.data || ''));
 
-  // v24 — resumo em centavos, por parcela: no mês filtrado, somam-se só
-  // as parcelas que vencem naquele mês; sem filtro de mês, somam-se
-  // todas as parcelas (= o total da venda). Taxa só conta em venda
-  // não pendente, para Faturamento − Custos − Taxas = Lucro fechar.
-  // Ex. da auditoria: recebida R$ 1.000/custo 400/taxa 50 + pendente
-  // R$ 500/custo 200/taxa 25 -> Taxas R$ 50, Lucro R$ 850.
-  let fatCent = 0; let cusCent = 0; let taxCent = 0;
-  vendas.forEach(v => {
-    const pendente = vendaPendente(v);
-    if (filtroMes) {
-      const parc = parcelasNoMes(v, filtroMes);
-      fatCent += parc.valorCent;
-      cusCent += parc.custoCent;
-      if (!pendente) taxCent += parc.taxaCent;
-    } else {
-      fatCent += centavos(v.valor);
-      cusCent += centavos(v.custo);
-      if (!pendente) taxCent += centavos(v.taxaValor);
-    }
-  });
-  const resumoMensal = {
-    faturamento: reaisDeCentavos(fatCent),
-    taxas: reaisDeCentavos(taxCent),
-    lucro: reaisDeCentavos(fatCent - cusCent - taxCent),
-    quantidade: vendas.length
+  const totais = {
+    vendidoCent: 0, recebidoCent: 0, aReceberCent: 0,
+    custoCent: 0, taxaCent: 0, lucroCent: 0,
+    quantidade: lancamentos.length
   };
+  lancamentos.forEach(l => {
+    totais.vendidoCent += l.valorCent;
+    totais.custoCent += l.custoCent;
+    totais.taxaCent += l.taxaCent;
+    totais.lucroCent += l.lucroCent;
+    if (l.pendente) totais.aReceberCent += l.valorCent;
+    else totais.recebidoCent += l.valorCent;
+  });
+
+  return { filtro, filtroMes, filtroStatus, pesquisa, lancamentos, totais };
+}
+
+function atualizarVendas() {
+  const lista = $('listaVendas');
+  const { filtroMes, lancamentos, totais } = obterLancamentosHistorico();
+
+  lista.innerHTML = '';
 
   if ($('resumoMesFaturamento')) {
-    $('resumoMesFaturamento').textContent = dinheiro(resumoMensal.faturamento);
-    $('resumoMesTaxas').textContent = dinheiro(resumoMensal.taxas);
-    $('resumoMesLucro').textContent = dinheiro(resumoMensal.lucro);
-    $('resumoMesQuantidade').textContent = String(resumoMensal.quantidade);
+    $('resumoMesFaturamento').textContent = dinheiro(reaisDeCentavos(totais.vendidoCent));
+    $('resumoMesRecebido').textContent = dinheiro(reaisDeCentavos(totais.recebidoCent));
+    $('resumoMesAReceber').textContent = dinheiro(reaisDeCentavos(totais.aReceberCent));
+    $('resumoMesTaxas').textContent = dinheiro(reaisDeCentavos(totais.taxaCent));
+    $('resumoMesLucro').textContent = dinheiro(reaisDeCentavos(totais.lucroCent));
+    $('resumoMesQuantidade').textContent = String(totais.quantidade);
     $('tituloResumoMes').textContent = filtroMes
-      ? 'Resumo de ' + filtroMes.split('-').reverse().join('/')
+      ? 'Resumo de ' + nomeMesAno(filtroMes)
       : 'Resumo do período selecionado';
   }
 
-  if (!vendas.length) {
+  if (!lancamentos.length) {
     lista.innerHTML =
       '<tr><td colspan="8" class="vazio">Nenhuma venda encontrada.</td></tr>';
 
     return;
   }
 
-  vendas.forEach(v => {
-    const pendente = vendaPendente(v);
-    const taxa = pendente ? 0 : numero(v.taxaValor);
-    const lucro = numero(v.valor) - numero(v.custo) - taxa;
+  lancamentos.forEach(l => {
+    const v = l.venda;
     const nParcelas = Math.max(1, Number(v.parcelas || 1) || 1);
+    const detalheParcelas = nParcelas > 1
+      ? (filtroMes
+          ? '<br><small>Parcela do mês · ' + nParcelas + 'x no total</small>'
+          : '<br><small>' + nParcelas + 'x de ' + dinheiro(numero(v.valor) / nParcelas) + '</small>')
+      : '';
 
     const tr = document.createElement('tr');
 
     tr.innerHTML = `
       <td>${escapar(formatarData(v.data))}</td>
       <td>${escapar(nomeLoja(v.loja))}</td>
-      <td>${escapar(v.descricao)}${nParcelas > 1 ? '<br><small>' + nParcelas + 'x de ' + dinheiro(numero(v.valor) / nParcelas) + '</small>' : ''}</td>
-      <td>${dinheiro(v.valor)}</td>
-      <td>${dinheiro(taxa)}</td>
-      <td>${dinheiro(lucro)}</td>
-      <td>${pendente ? 'A receber' : 'Recebido'}</td>
+      <td>${escapar(v.descricao)}${l.cliente ? '<br><small>' + escapar(l.cliente) + '</small>' : ''}${detalheParcelas}</td>
+      <td>${dinheiro(reaisDeCentavos(l.valorCent))}</td>
+      <td>${dinheiro(reaisDeCentavos(l.taxaCent))}</td>
+      <td>${dinheiro(reaisDeCentavos(l.lucroCent))}</td>
+      <td>${l.pendente ? 'A receber' : 'Recebido'}</td>
       <td>
         <div class="acoes">
-          ${pendente ? `<button type="button" onclick="marcarVendaComoPaga('${escapar(v.id)}')">Marcar como pago</button>` : ''}
+          ${l.pendente ? `<button type="button" onclick="marcarVendaComoPaga('${escapar(v.id)}')">Marcar como pago</button>` : ''}
           <button type="button" onclick="editarVenda('${escapar(v.id)}')">Editar</button>
           <button type="button" class="perigo"
             onclick="excluirVenda('${escapar(v.id)}')">Excluir</button>
@@ -3555,20 +3579,20 @@ function atualizarPainel() {
 
 
 /* =========================================
-   v37 — PAINEL COM BOTÕES, PESQUISA POR
-   MÊS E PDF DO MÊS
+   v38 — PAINEL SÓ COM BOTÕES; PESQUISA
+   POR MÊS E PDF NO HISTÓRICO
    A aba Painel mostra só quatro botões
-   (Roupas, Joias, Consolidado e Ranking);
-   tocar abre o conteúdo, tocar de novo
-   fecha. A pesquisa por mês soma as
-   parcelas que vencem naquele mês (mesma
-   regra do resumo do Histórico): valor
-   vendido, custo, taxa só de venda não
-   pendente e lucro real = vendido - custo
-   - taxas. O PDF usa a impressão do
-   aparelho (Salvar em PDF) e leva só o
-   crédito curto no fim. Nada aqui grava
-   dados: é só leitura do que já existe.
+   (Roupas, Joias, Consolidado e Ranking)
+   com as informações atuais de cada um;
+   tocar abre, tocar de novo fecha. A
+   pesquisa por mês e o Exportar PDF do
+   mês saíram do Painel e ficam no
+   Histórico (obterLancamentosHistorico),
+   respeitando loja, mês, situação e
+   pesquisa de venda. O PDF usa a
+   impressão do aparelho (Salvar em PDF)
+   e leva só o crédito curto no fim.
+   Nada aqui grava dados: é só leitura.
 ========================================= */
 
 function alternarPainel(chave, forcarAbrir) {
@@ -3585,19 +3609,12 @@ function alternarPainel(chave, forcarAbrir) {
       b.setAttribute('aria-expanded', outra === chave && abrir ? 'true' : 'false');
     }
   });
-  if (abrir && chave !== 'ranking') pesquisarMesPainel(chave);
 }
 
 function irParaPainel(chave) {
   abrirSecao('geral', document.querySelectorAll('nav button')[1]);
   alternarPainel(chave, true);
   window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function tituloEscopoMes(escopo) {
-  if (escopo === 'roupas') return 'Loja de Roupas';
-  if (escopo === 'joias') return 'Loja de Joias';
-  return 'Painel consolidado — as duas lojas';
 }
 
 function nomeMesAno(mes) {
@@ -3607,118 +3624,83 @@ function nomeMesAno(mes) {
   return (nomes[Number(partes[1]) - 1] || partes[1]) + ' de ' + partes[0];
 }
 
-function resumoMesEscopo(escopo, mes) {
-  const lojas = escopo === 'consolidado' ? ['roupas', 'joias'] : [escopo];
-  const porLoja = {};
-  const lancamentos = [];
-  lojas.forEach(loja => {
-    let vendidoCent = 0, custoCent = 0, taxaCent = 0;
-    dados.vendas
-      .filter(v => v.loja === loja)
-      .forEach(v => {
-        const parc = parcelasNoMes(v, mes);
-        if (!parc.quantidade) return;
-        const taxa = vendaPendente(v) ? 0 : parc.taxaCent;
-        vendidoCent += parc.valorCent;
-        custoCent += parc.custoCent;
-        taxaCent += taxa;
-        const cliente = dados.clientes.find(c => String(c.id) === obterClienteIdRelacionado(v));
-        lancamentos.push({
-          data: v.data || '',
-          loja,
-          cliente: cliente ? cliente.nome : '',
-          descricao: v.descricao || 'Venda sem descrição',
-          parcelas: parc.quantidade,
-          vendidoCent: parc.valorCent,
-          lucroCent: parc.valorCent - parc.custoCent - taxa
-        });
-      });
-    porLoja[loja] = {
-      vendidoCent, custoCent, taxaCent,
-      lucroCent: vendidoCent - custoCent - taxaCent
-    };
-  });
-  lancamentos.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
-  const total = { vendidoCent: 0, custoCent: 0, taxaCent: 0, lucroCent: 0 };
-  Object.values(porLoja).forEach(r => {
-    total.vendidoCent += r.vendidoCent;
-    total.custoCent += r.custoCent;
-    total.taxaCent += r.taxaCent;
-    total.lucroCent += r.lucroCent;
-  });
-  return { porLoja, total, lancamentos };
-}
-
-function mesSelecionadoPainel(escopo) {
-  const campo = $('mesPesquisa-' + escopo);
+function mesHistoricoSelecionado() {
+  const campo = $('filtroMesHistorico');
   if (campo && !campo.value) campo.value = dataHoje().slice(0, 7);
   return campo ? campo.value : dataHoje().slice(0, 7);
 }
 
-function pesquisarMesPainel(escopo) {
-  const destino = $('resultadoMes-' + escopo);
-  if (!destino) return;
-  const mes = mesSelecionadoPainel(escopo);
-  const r = resumoMesEscopo(escopo, mes);
-  const linhas = r.lancamentos.map(l => `
-    <tr>
-      <td>${escapar(formatarData(l.data))}</td>
-      ${escopo === 'consolidado' ? `<td>${escapar(nomeLoja(l.loja))}</td>` : ''}
-      <td>${escapar(l.descricao)}${l.cliente ? '<br><small>' + escapar(l.cliente) + '</small>' : ''}</td>
-      <td>${dinheiro(reaisDeCentavos(l.vendidoCent))}</td>
-      <td>${dinheiro(reaisDeCentavos(l.lucroCent))}</td>
-    </tr>`).join('');
-  const separado = escopo === 'consolidado' ? `
-    <div class="linha"><span>Roupas — vendido / lucro real</span><strong>${dinheiro(reaisDeCentavos(r.porLoja.roupas.vendidoCent))} / ${dinheiro(reaisDeCentavos(r.porLoja.roupas.lucroCent))}</strong></div>
-    <div class="linha"><span>Joias — vendido / lucro real</span><strong>${dinheiro(reaisDeCentavos(r.porLoja.joias.vendidoCent))} / ${dinheiro(reaisDeCentavos(r.porLoja.joias.lucroCent))}</strong></div>` : '';
-  destino.innerHTML = `
-    <div class="resultado">
-      <div class="linha"><strong>Valor vendido em ${escapar(nomeMesAno(mes))}</strong><strong>${dinheiro(reaisDeCentavos(r.total.vendidoCent))}</strong></div>
-      <div class="linha"><strong>Lucro real do mês</strong><strong>${dinheiro(reaisDeCentavos(r.total.lucroCent))}</strong></div>
-      ${separado}
-      <div class="linha"><span>Lançamentos no mês</span><strong>${r.lancamentos.length}</strong></div>
-    </div>
-    <div class="listas"><table>
-      <thead><tr><th>Data</th>${escopo === 'consolidado' ? '<th>Loja</th>' : ''}<th>Lançamento</th><th>Vendido</th><th>Lucro real</th></tr></thead>
-      <tbody>${linhas || `<tr><td colspan="${escopo === 'consolidado' ? 5 : 4}" class="vazio">Nenhum lançamento neste mês.</td></tr>`}</tbody>
-    </table></div>`;
+function pesquisarMesHistorico() {
+  mesHistoricoSelecionado();
+  atualizarVendas();
 }
 
-function exportarPdfMes(escopo) {
-  const mes = mesSelecionadoPainel(escopo);
-  pesquisarMesPainel(escopo);
-  const r = resumoMesEscopo(escopo, mes);
+function exportarPdfMesHistorico() {
+  const mes = mesHistoricoSelecionado();
+  atualizarVendas();
+  const { filtro, filtroStatus, pesquisa, lancamentos, totais } =
+    obterLancamentosHistorico();
   const area = $('areaPdfMes');
   if (!area) return;
-  const linhas = r.lancamentos.map(l => `
+
+  const ordenados = lancamentos.slice()
+    .sort((a, b) => (a.venda.data || '').localeCompare(b.venda.data || ''));
+  const linhas = ordenados.map(l => `
     <tr>
-      <td>${escapar(formatarData(l.data))}</td>
-      ${escopo === 'consolidado' ? `<td>${escapar(nomeLoja(l.loja))}</td>` : ''}
-      <td>${escapar(l.descricao)}${l.cliente ? '<br><small>' + escapar(l.cliente) + '</small>' : ''}</td>
-      <td>${dinheiro(reaisDeCentavos(l.vendidoCent))}</td>
+      <td>${escapar(formatarData(l.venda.data))}</td>
+      <td>${escapar(nomeLoja(l.venda.loja))}</td>
+      <td>${escapar(l.venda.descricao)}${l.cliente ? '<br><small>' + escapar(l.cliente) + '</small>' : ''}</td>
+      <td>${dinheiro(reaisDeCentavos(l.valorCent))}</td>
+      <td>${dinheiro(reaisDeCentavos(l.taxaCent))}</td>
       <td>${dinheiro(reaisDeCentavos(l.lucroCent))}</td>
+      <td>${l.pendente ? 'A receber' : 'Recebido'}</td>
     </tr>`).join('');
-  const separado = escopo === 'consolidado' ? `
+
+  let separado = '';
+  if (filtro === 'todas') {
+    const porLoja = {};
+    ['roupas', 'joias'].forEach(loja => {
+      const daLoja = lancamentos.filter(l => l.venda.loja === loja);
+      porLoja[loja] = {
+        vendidoCent: daLoja.reduce((t, l) => t + l.valorCent, 0),
+        recebidoCent: daLoja.filter(l => !l.pendente).reduce((t, l) => t + l.valorCent, 0),
+        aReceberCent: daLoja.filter(l => l.pendente).reduce((t, l) => t + l.valorCent, 0),
+        lucroCent: daLoja.reduce((t, l) => t + l.lucroCent, 0)
+      };
+    });
+    separado = `
     <h2>Separado por loja</h2>
-    <table><thead><tr><th>Loja</th><th>Valor vendido</th><th>Lucro real</th></tr></thead>
+    <table><thead><tr><th>Loja</th><th>Valor vendido</th><th>Recebido</th><th>A receber</th><th>Lucro real</th></tr></thead>
     <tbody>
-      <tr><td>Loja de Roupas</td><td>${dinheiro(reaisDeCentavos(r.porLoja.roupas.vendidoCent))}</td><td>${dinheiro(reaisDeCentavos(r.porLoja.roupas.lucroCent))}</td></tr>
-      <tr><td>Loja de Joias</td><td>${dinheiro(reaisDeCentavos(r.porLoja.joias.vendidoCent))}</td><td>${dinheiro(reaisDeCentavos(r.porLoja.joias.lucroCent))}</td></tr>
-    </tbody></table>` : '';
+      <tr><td>Loja de Roupas</td><td>${dinheiro(reaisDeCentavos(porLoja.roupas.vendidoCent))}</td><td>${dinheiro(reaisDeCentavos(porLoja.roupas.recebidoCent))}</td><td>${dinheiro(reaisDeCentavos(porLoja.roupas.aReceberCent))}</td><td>${dinheiro(reaisDeCentavos(porLoja.roupas.lucroCent))}</td></tr>
+      <tr><td>Loja de Joias</td><td>${dinheiro(reaisDeCentavos(porLoja.joias.vendidoCent))}</td><td>${dinheiro(reaisDeCentavos(porLoja.joias.recebidoCent))}</td><td>${dinheiro(reaisDeCentavos(porLoja.joias.aReceberCent))}</td><td>${dinheiro(reaisDeCentavos(porLoja.joias.lucroCent))}</td></tr>
+    </tbody></table>`;
+  }
+
+  const nomeFiltroLoja = filtro === 'todas'
+    ? 'Todas as lojas'
+    : 'Loja de ' + nomeLoja(filtro);
+  const nomeSituacao = filtroStatus === 'pendente'
+    ? 'A receber'
+    : filtroStatus === 'recebido' ? 'Recebido' : 'Todas';
+
   area.innerHTML = `
-    <h1>DS Fashion — ${escapar(tituloEscopoMes(escopo))}</h1>
-    <p>Resumo de ${escapar(nomeMesAno(mes))}</p>
+    <h1>DS Fashion — Histórico de vendas</h1>
+    <p>Resumo de ${escapar(nomeMesAno(mes))} · ${escapar(nomeFiltroLoja)} · Situação: ${escapar(nomeSituacao)}${pesquisa ? ' · Pesquisa: ' + escapar(pesquisa) : ''}</p>
     <h2>Totais do mês</h2>
     <table><tbody>
-      <tr><td><strong>Valor vendido no mês</strong></td><td><strong>${dinheiro(reaisDeCentavos(r.total.vendidoCent))}</strong></td></tr>
-      <tr><td><strong>Lucro real do mês</strong></td><td><strong>${dinheiro(reaisDeCentavos(r.total.lucroCent))}</strong></td></tr>
-      <tr><td>Lançamentos no mês</td><td>${r.lancamentos.length}</td></tr>
+      <tr><td><strong>Valor vendido no mês</strong></td><td><strong>${dinheiro(reaisDeCentavos(totais.vendidoCent))}</strong></td></tr>
+      <tr><td>Recebido no mês</td><td>${dinheiro(reaisDeCentavos(totais.recebidoCent))}</td></tr>
+      <tr><td>A receber do mês</td><td>${dinheiro(reaisDeCentavos(totais.aReceberCent))}</td></tr>
+      <tr><td><strong>Lucro real do mês</strong></td><td><strong>${dinheiro(reaisDeCentavos(totais.lucroCent))}</strong></td></tr>
+      <tr><td>Taxas do mês</td><td>${dinheiro(reaisDeCentavos(totais.taxaCent))}</td></tr>
+      <tr><td>Quantidade de vendas</td><td>${totais.quantidade}</td></tr>
     </tbody></table>
     ${separado}
     <h2>Lançamentos do mês</h2>
     <table>
-      <thead><tr><th>Data</th>${escopo === 'consolidado' ? '<th>Loja</th>' : ''}<th>Lançamento</th><th>Vendido</th><th>Lucro real</th></tr></thead>
-      <tbody>${linhas || `<tr><td colspan="${escopo === 'consolidado' ? 5 : 4}">Nenhum lançamento neste mês.</td></tr>`}</tbody>
+      <thead><tr><th>Data</th><th>Loja</th><th>Lançamento</th><th>Vendido</th><th>Taxa</th><th>Lucro real</th><th>Situação</th></tr></thead>
+      <tbody>${linhas || '<tr><td colspan="7">Nenhum lançamento neste mês.</td></tr>'}</tbody>
     </table>
     <p class="credito-pdf">Desenvolvido e mantido por Wandré Verdelho dos Santos</p>`;
   document.body.classList.add('imprimindo-pdf');

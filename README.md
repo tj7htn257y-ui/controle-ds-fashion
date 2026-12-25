@@ -1,8 +1,23 @@
-# Controle DS Fashion — v37
+# Controle DS Fashion — v38
 
 Controle de loja virtual (Roupas e Joias): clientes, produtos, vendas,
 dívidas, pagamentos, ranking anual e painéis por loja, em PWA instalável
 no celular.
+
+## Novidade da v38 — pesquisa por mês e PDF no Histórico
+
+A **Pesquisa por mês** e o **Exportar PDF do mês** saíram da aba
+**Painel** e foram para o **Histórico**. O Painel mantém só os
+quatro botões — **Loja de Roupas**, **Loja de Joias**, **Painel
+Consolidado** e **Ranking de Clientes** — com as informações atuais
+de cada um. No Histórico, escolhendo o mês (e mantendo os filtros
+de loja, situação e pesquisa de venda), o resumo mostra **valor
+vendido, recebido, a receber, lucro real, taxas e quantidade de
+vendas** do mês, com a lista dos lançamentos — em venda parcelada
+conta a parcela que vence no mês; Recebido + A receber = Valor
+vendido. O PDF do mês leva esses totais, os lançamentos e só o
+crédito curto "Desenvolvido e mantido por Wandré Verdelho dos
+Santos" no fim.
 
 ## Novidade da v37 — Painel só com botões, pesquisa por mês e PDF
 
@@ -223,7 +238,7 @@ a nuvem (Supabase, tabela `ds_fashion_cloud`).
     o app preenche o e-mail usado por último, guardado neste aparelho.
 11. **Usabilidade** — botão “Marcar como pago” na linha da venda no
     Histórico; busca em produtos e em vendas + filtro por situação no
-    Histórico; botão “Imprimir resumo do mês” (no iPhone: Compartilhar
+    Histórico; botão “Exportar PDF do mês” (no iPhone: Compartilhar
     → Imprimir → salvar como PDF).
 12. **Arredondamento** — os resumos novos usam centavos inteiros.
 
